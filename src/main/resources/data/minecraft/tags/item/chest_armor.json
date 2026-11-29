@@ -2,6 +2,7 @@
 	"replace": false,
 	"values": [
 		"frostbound:copper_chestplate",
-		"frostbound:alpha_hide_chestplate"
+		"frostbound:alpha_hide_chestplate",
+		"frostbound:fireglade_robes"
 	]
 }

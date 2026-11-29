@@ -1,0 +1,17 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"##",
+		"##"
+	],
+	"key": {
+		"#": {
+			"item": "minecraft:coal"
+		}
+	},
+	"result": {
+		"id": "frostbound:compressed_coal",
+		"count": 1
+	}
+}

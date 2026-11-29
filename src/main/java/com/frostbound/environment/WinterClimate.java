@@ -1,5 +1,6 @@
 package com.frostbound.environment;
 
+import com.frostbound.drycaves.DryCavesBiome;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.biome.BiomeKeys;
@@ -77,9 +78,9 @@ public final class WinterClimate {
 		return (vanillaTemperature - 0.15f) * 40f;
 	}
 
-	/** Cave biomes are left alone: Tough As Nails ignores biomes underground, so caves stay a refuge. */
+	/** Cave biomes are left alone: Tough As Nails ignores biomes underground, so caves stay a refuge (Dry Forested Caves are even hot). */
 	public static final Set<RegistryKey<Biome>> UNCHANGED = Set.of(
-			BiomeKeys.DRIPSTONE_CAVES, BiomeKeys.LUSH_CAVES, BiomeKeys.DEEP_DARK);
+			BiomeKeys.DRIPSTONE_CAVES, BiomeKeys.LUSH_CAVES, BiomeKeys.DEEP_DARK, DryCavesBiome.KEY);
 
 	public static final Map<RegistryKey<Biome>, WinterProfile> TABLE = new LinkedHashMap<>();
 

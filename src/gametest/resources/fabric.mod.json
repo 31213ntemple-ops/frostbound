@@ -26,8 +26,19 @@
 			"com.frostbound.test.ImbuementTests",
 			"com.frostbound.test.AlphaWolfTests",
 			"com.frostbound.test.WolfDenTests",
+			"com.frostbound.test.PackHuntingTests",
 			"com.frostbound.test.BlockbenchTests",
-			"com.frostbound.test.NoThirstTests"
+			"com.frostbound.test.NoThirstTests",
+			"com.frostbound.test.WildlifeTests",
+			"com.frostbound.test.HabaneroTests",
+			"com.frostbound.test.GearAddonTests",
+			"com.frostbound.test.MushroomTests",
+			"com.frostbound.test.DryCavesTests",
+			"com.frostbound.test.CaveGearTests",
+			"com.frostbound.test.VisionDashTests",
+			"com.frostbound.test.AlchemyTests",
+			"com.frostbound.test.MaterialsTests",
+			"com.frostbound.test.WarbandTests"
 		]
 	},
 	"depends": {

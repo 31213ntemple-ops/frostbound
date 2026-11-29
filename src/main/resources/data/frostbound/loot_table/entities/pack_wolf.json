@@ -6,7 +6,13 @@
 			"entries": [
 				{
 					"type": "minecraft:item",
-					"name": "frostbound:wolf_tooth"
+					"name": "frostbound:wolf_tooth",
+					"functions": [
+						{
+							"function": "frostbound:rare_drop",
+							"chance": 0.1
+						}
+					]
 				}
 			],
 			"conditions": [

@@ -1,0 +1,46 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/mushroom_sample",
+	"display": {
+		"icon": {
+			"id": "frostbound:mushroom_scythe"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.mushroom_tools.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.mushroom_tools.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"scythe": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": "frostbound:mushroom_scythe"
+					}
+				]
+			}
+		},
+		"chopper": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": "frostbound:mushroom_chopper"
+					}
+				]
+			}
+		}
+	},
+	"requirements": [
+		[
+			"scythe",
+			"chopper"
+		]
+	]
+}

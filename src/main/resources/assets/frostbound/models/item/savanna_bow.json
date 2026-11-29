@@ -1,0 +1,144 @@
+{
+	"parent": "minecraft:item/bow",
+	"textures": {
+		"layer0": "frostbound:item/savanna_bow_freezing"
+	},
+	"overrides": [
+		{
+			"predicate": {
+				"pulling": 1
+			},
+			"model": "frostbound:item/savanna_bow_freezing_pulling_0"
+		},
+		{
+			"predicate": {
+				"pulling": 1,
+				"pull": 0.65
+			},
+			"model": "frostbound:item/savanna_bow_freezing_pulling_1"
+		},
+		{
+			"predicate": {
+				"pulling": 1,
+				"pull": 0.9
+			},
+			"model": "frostbound:item/savanna_bow_freezing_pulling_2"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.25
+			},
+			"model": "frostbound:item/savanna_bow_cold"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.25,
+				"pulling": 1
+			},
+			"model": "frostbound:item/savanna_bow_cold_pulling_0"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.25,
+				"pulling": 1,
+				"pull": 0.65
+			},
+			"model": "frostbound:item/savanna_bow_cold_pulling_1"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.25,
+				"pulling": 1,
+				"pull": 0.9
+			},
+			"model": "frostbound:item/savanna_bow_cold_pulling_2"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.5
+			},
+			"model": "frostbound:item/savanna_bow_neutral"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.5,
+				"pulling": 1
+			},
+			"model": "frostbound:item/savanna_bow_neutral_pulling_0"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.5,
+				"pulling": 1,
+				"pull": 0.65
+			},
+			"model": "frostbound:item/savanna_bow_neutral_pulling_1"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.5,
+				"pulling": 1,
+				"pull": 0.9
+			},
+			"model": "frostbound:item/savanna_bow_neutral_pulling_2"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.75
+			},
+			"model": "frostbound:item/savanna_bow_hot"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.75,
+				"pulling": 1
+			},
+			"model": "frostbound:item/savanna_bow_hot_pulling_0"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.75,
+				"pulling": 1,
+				"pull": 0.65
+			},
+			"model": "frostbound:item/savanna_bow_hot_pulling_1"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 0.75,
+				"pulling": 1,
+				"pull": 0.9
+			},
+			"model": "frostbound:item/savanna_bow_hot_pulling_2"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 1.0
+			},
+			"model": "frostbound:item/savanna_bow_burning"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 1.0,
+				"pulling": 1
+			},
+			"model": "frostbound:item/savanna_bow_burning_pulling_0"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 1.0,
+				"pulling": 1,
+				"pull": 0.65
+			},
+			"model": "frostbound:item/savanna_bow_burning_pulling_1"
+		},
+		{
+			"predicate": {
+				"frostbound:temperature": 1.0,
+				"pulling": 1,
+				"pull": 0.9
+			},
+			"model": "frostbound:item/savanna_bow_burning_pulling_2"
+		}
+	]
+}

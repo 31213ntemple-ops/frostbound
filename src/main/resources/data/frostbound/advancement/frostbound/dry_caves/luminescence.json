@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/enter",
+	"display": {
+		"icon": {
+			"id": "frostbound:luminescence"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.luminescence.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.luminescence.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"luminescence": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": "frostbound:luminescence"
+					}
+				]
+			}
+		}
+	}
+}

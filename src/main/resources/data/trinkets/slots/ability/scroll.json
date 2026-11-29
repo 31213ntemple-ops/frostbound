@@ -1,0 +1,6 @@
+{
+	"icon": "frostbound:gui/slots/ability_scroll",
+	"validator_predicates": [
+		"trinkets:tag"
+	]
+}

@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/savanna_bow",
+	"display": {
+		"icon": {
+			"id": "minecraft:ice"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.shatter.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.shatter.description"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"shatter": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "shatter"
+			}
+		}
+	}
+}

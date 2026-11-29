@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/mushroom_tools",
+	"display": {
+		"icon": {
+			"id": "frostbound:mushroom_chopper"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.fungi_milestone.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.fungi_milestone.description"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"milestone": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "fungi_milestone"
+			}
+		}
+	}
+}

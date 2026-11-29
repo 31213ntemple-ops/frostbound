@@ -1,0 +1,33 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "equipment",
+	"pattern": [
+		"FAS",
+		"AHS",
+		"FAS"
+	],
+	"key": {
+		"F": {
+			"ingredient": {
+				"item": "frostbound:mushroom_sample"
+			},
+			"count": 32
+		},
+		"A": {
+			"ingredient": {
+				"tag": "minecraft:acacia_logs"
+			},
+			"count": 64
+		},
+		"S": {
+			"item": "frostbound:silk"
+		},
+		"H": {
+			"item": "frostbound:heart_of_the_safari"
+		}
+	},
+	"result": {
+		"id": "frostbound:savanna_bow",
+		"count": 1
+	}
+}

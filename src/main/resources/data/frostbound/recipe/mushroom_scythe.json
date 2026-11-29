@@ -1,0 +1,27 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "equipment",
+	"pattern": [
+		"SS ",
+		" HS",
+		" T "
+	],
+	"key": {
+		"S": {
+			"ingredient": {
+				"item": "frostbound:mushroom_sample"
+			},
+			"count": 64
+		},
+		"H": {
+			"item": "minecraft:iron_hoe"
+		},
+		"T": {
+			"item": "minecraft:stick"
+		}
+	},
+	"result": {
+		"id": "frostbound:mushroom_scythe",
+		"count": 1
+	}
+}

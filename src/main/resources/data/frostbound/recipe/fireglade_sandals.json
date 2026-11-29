@@ -1,0 +1,26 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "equipment",
+	"pattern": [
+		"C C",
+		"G G"
+	],
+	"key": {
+		"C": {
+			"ingredient": {
+				"item": "frostbound:compressed_coal"
+			},
+			"count": 8
+		},
+		"G": {
+			"ingredient": {
+				"item": "minecraft:gold_ingot"
+			},
+			"count": 4
+		}
+	},
+	"result": {
+		"id": "frostbound:fireglade_sandals",
+		"count": 1
+	}
+}

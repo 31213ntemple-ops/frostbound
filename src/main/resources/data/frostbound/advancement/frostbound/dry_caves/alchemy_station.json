@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/luminescence",
+	"display": {
+		"icon": {
+			"id": "frostbound:alchemy_station"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.alchemy_station.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.alchemy_station.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"station": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "alchemy_station"
+			}
+		}
+	}
+}

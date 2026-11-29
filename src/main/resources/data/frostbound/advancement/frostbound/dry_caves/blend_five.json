@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/blend",
+	"display": {
+		"icon": {
+			"id": "minecraft:dragon_breath"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.blend_five.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.blend_five.description"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"blend": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "blend_five"
+			}
+		}
+	}
+}

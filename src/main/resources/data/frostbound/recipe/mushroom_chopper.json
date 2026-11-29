@@ -1,0 +1,27 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "equipment",
+	"pattern": [
+		"SS ",
+		"SH ",
+		" T "
+	],
+	"key": {
+		"S": {
+			"ingredient": {
+				"item": "frostbound:mushroom_sample"
+			},
+			"count": 64
+		},
+		"H": {
+			"item": "minecraft:iron_axe"
+		},
+		"T": {
+			"item": "minecraft:stick"
+		}
+	},
+	"result": {
+		"id": "frostbound:mushroom_chopper",
+		"count": 1
+	}
+}

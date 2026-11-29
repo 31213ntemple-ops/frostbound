@@ -10,15 +10,29 @@ import com.frostbound.alpha.WolfAction;
 import com.frostbound.alpha.den.WolfDenLayout;
 import com.frostbound.alpha.den.WolfDenPiece;
 import com.frostbound.client.blockbench.BlockbenchModels;
+import com.frostbound.addons.FlameExtract;
+import com.frostbound.addons.GearAddons;
 import com.frostbound.copper.CopperGear;
+import com.frostbound.drycaves.CavernShape;
+import com.frostbound.drycaves.DryCaves;
+import com.frostbound.habanero.Habaneros;
 import com.frostbound.imbuement.FrostTier;
 import com.frostbound.imbuement.FrostTiers;
 import com.frostbound.imbuement.Imbuement;
 import com.frostbound.imbuement.ImbuementScreenHandler;
+import com.frostbound.mushrooms.GiantMushroomShape;
+import com.frostbound.mushrooms.GiantMushrooms;
+import com.frostbound.mushrooms.Mushroom;
+import com.frostbound.mushrooms.MushroomMining;
+import com.frostbound.mushrooms.MushroomSprouts;
+import com.frostbound.mushrooms.Spores;
 import dev.emi.trinkets.api.TrinketsApi;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.impl.resource.loader.ModResourcePackUtil;
+import net.minecraft.block.Blocks;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.block.SnowBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -31,7 +45,9 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.option.Perspective;
 import net.minecraft.client.util.ScreenshotRecorder;
+import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.passive.PigEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.passive.WolfVariants;
 import net.minecraft.item.ItemStack;
@@ -70,6 +86,12 @@ import java.util.function.Consumer;
 public class SceneShots implements ClientModInitializer {
 	private record Step(int delay, Consumer<MinecraftServer> serverAction, Consumer<MinecraftClient> clientAction, String shot) {}
 
+	/** While set and false, the scene waits (e.g. for a slow search on the server thread to finish). */
+	private volatile java.util.function.BooleanSupplier waitFor = () -> true;
+
+	/** gradlew runScenes -PscenesOnly=drycaves: a real (not flat) world, to find and shoot the Dry Forested Caves. */
+	private static final boolean DRY_CAVES = "drycaves".equals(System.getProperty("frostbound.scenes.only"));
+
 	private final List<Step> steps = new ArrayList<>();
 	private boolean started;
 	private int step;
@@ -93,13 +115,17 @@ public class SceneShots implements ClientModInitializer {
 				client.options.pauseOnLostFocus = false;
 				LevelInfo info = new LevelInfo("frostbound-scenes-" + System.currentTimeMillis(), GameMode.CREATIVE, false, Difficulty.NORMAL,
 						true, new GameRules(), ModResourcePackUtil.createDefaultDataConfiguration());
-				client.createIntegratedServerLoader().createAndStart(info.getLevelName(), info, new GeneratorOptions(12345L, false, false),
-						registries -> registries.get(RegistryKeys.WORLD_PRESET).entryOf(WorldPresets.FLAT).value().createDimensionsRegistryHolder(),
+				client.createIntegratedServerLoader().createAndStart(info.getLevelName(), info, new GeneratorOptions(12345L, DRY_CAVES, false),
+						registries -> registries.get(RegistryKeys.WORLD_PRESET).entryOf(DRY_CAVES ? WorldPresets.DEFAULT : WorldPresets.FLAT)
+								.value().createDimensionsRegistryHolder(),
 						client.currentScreen);
 			}
 			return;
 		}
 		if (client.world == null || client.player == null || client.getServer() == null || this.step >= this.steps.size()) {
+			return;
+		}
+		if (!this.waitFor.getAsBoolean()) {
 			return;
 		}
 		Step current = this.steps.get(this.step);
@@ -135,6 +161,10 @@ public class SceneShots implements ClientModInitializer {
 	}
 
 	private void plan() {
+		if (DRY_CAVES) {
+			this.planDryCaves();
+			return;
+		}
 		// Settle in: daytime, no weather, no HUD.
 		this.add(60, server -> {
 			ServerWorld world = server.getOverworld();
@@ -147,6 +177,12 @@ public class SceneShots implements ClientModInitializer {
 			this.den = new BlockPos(0, this.ground, 40);
 			WolfDenPiece.place(world, this.den, WolfDenLayout.generate(4242L), BlockBox.infinite(), true);
 		}, client -> client.options.hudHidden = true, null);
+
+		// gradlew runScenes -PscenesOnly=mushrooms: only the giant mushrooms.
+		if ("mushrooms".equals(System.getProperty("frostbound.scenes.only"))) {
+			this.planMushrooms();
+			return;
+		}
 
 		// The den from above, then from its edge (the pack asleep).
 		this.add(60, server -> this.camera(server, 0, 18, 22, 0, 40), client -> { }, "01_den_overview");
@@ -187,7 +223,7 @@ public class SceneShots implements ClientModInitializer {
 			alpha.setBodyYaw(200.0f);
 			alpha.setVariant(world.getRegistryManager().get(RegistryKeys.WOLF_VARIANT).getEntry(WolfVariants.BLACK).orElseThrow());
 			alpha.setAiDisabled(true);
-			alpha.damage(world.getDamageSources().magic(), 45.0f);
+			alpha.damage(world.getDamageSources().magic(), 50.0f); // below half: Bloodied
 			world.spawnEntity(alpha);
 			AlphaWolfEntity howler = AlphaWolves.ALPHA_WOLF.create(world);
 			howler.refreshPositionAndAngles(24, this.ground + 1, -10, 150.0f, 0.0f);
@@ -285,7 +321,205 @@ public class SceneShots implements ClientModInitializer {
 			client.options.hudHidden = true;
 			client.setScreen(new CritterBoard());
 		}, "20_blockbench_critter");
+
+		// The Alpha's spiked armour (alpha_wolf_armor.bbmodel) on a row of Alphas in different poses, from
+		// the side, the front and the back, then close up.
+		this.add(50, server -> {
+			ServerWorld world = server.getOverworld();
+			WolfAction[] poses = ALPHA_POSES;
+			for (int i = 0; i < poses.length; i++) {
+				AlphaWolfEntity alpha = AlphaWolves.ALPHA_WOLF.create(world);
+				alpha.refreshPositionAndAngles(110 + i * 3.5, this.ground + 1, -10, 90.0f, 0.0f);
+				alpha.setHeadYaw(90.0f);
+				alpha.setBodyYaw(90.0f);
+				alpha.setVariant(world.getRegistryManager().get(RegistryKeys.WOLF_VARIANT).getEntry(WolfVariants.BLACK).orElseThrow());
+				alpha.setAiDisabled(true);
+				alpha.setInSittingPose(poses[i].sits());
+				alpha.setAction(poses[i]);
+				world.spawnEntity(alpha);
+			}
+			this.camera(server, 110 + (poses.length - 1) * 1.75, 2.6, -18, 0, 10);
+		}, client -> client.setScreen(null), "21_alpha_armor_side");
+		this.add(30, server -> this.camera(server, 110 + (ALPHA_POSES.length - 1) * 1.75, 3.5, -1, 180, 14), client -> { },
+				"22_alpha_armor_other_side");
+		this.add(30, server -> this.camera(server, 106.0, 2.3, -10, -90, 10), client -> { }, "23_alpha_armor_front");
+		this.add(30, server -> this.camera(server, 107.6, 2.6, -12.4, -45, 25), client -> { }, "24_alpha_armor_closeup");
+		this.add(30, server -> this.camera(server, 112.4, 2.8, -7.6, 135, 28), client -> { }, "25_alpha_armor_closeup_back");
+
+		// A live hunt (AI on) round a pig that can't be hurt: the pack spreads into its ring, creeping; then
+		// the Alpha barks a Pincer, two wolves crouch with pale lines to where they'll land, and leap.
+		// Bites are held off so the ring stays tidy for the shot.
+		AlphaWolfEntity[] hunter = new AlphaWolfEntity[1];
+		this.add(110, server -> {
+			ServerWorld world = server.getOverworld();
+			PigEntity pig = EntityType.PIG.create(world);
+			pig.refreshPositionAndAngles(160.5, this.ground + 1, -9.5, 0.0f, 0.0f);
+			pig.setAiDisabled(true);
+			pig.setInvulnerable(true);
+			world.spawnEntity(pig);
+			AlphaWolfEntity alpha = AlphaWolves.ALPHA_WOLF.create(world);
+			alpha.refreshPositionAndAngles(150.5, this.ground + 1, -9.5, 0.0f, 0.0f);
+			alpha.setVariant(world.getRegistryManager().get(RegistryKeys.WOLF_VARIANT).getEntry(WolfVariants.BLACK).orElseThrow());
+			alpha.setPersistent();
+			world.spawnEntity(alpha);
+			for (PackWolfEntity wolf : alpha.spawnPack(6)) {
+				wolf.setLungeCooldown(100000);
+			}
+			alpha.setCallCooldown(100000);
+			alpha.setMoveCooldown(100000);
+			alpha.setLungeCooldown(100000);
+			alpha.setTarget(pig);
+			alpha.setPincerCooldown(100000);
+			hunter[0] = alpha;
+			this.camera(server, 160.5, 15, -9.5, 0, 90);
+		}, client -> { }, "26_hunt_ring_from_above");
+		this.add(30, server -> this.camera(server, 151.5, 3.2, -18.5, -40, 16), client -> { }, "27_hunt_ring_stalking");
+		this.add(16, server -> hunter[0].setPincerCooldown(0), client -> { }, "28_pincer_order");
+		this.add(14, server -> { }, client -> { }, "29_pincer_lines");
+		this.add(16, server -> { }, client -> { }, "30_pincer_leap");
+
+		// The campfire warmth ring (needs Tough As Nails, which runScenes loads): a raised step on one side and
+		// snow on the other, so the ring has to follow the ground. From above, the side, and from inside it.
+		this.add(30, server -> {
+			ServerWorld world = server.getOverworld();
+			BlockPos fire = new BlockPos(200, this.ground + 1, -10);
+			for (int x = 203; x <= 212; x++) {
+				for (int z = -20; z <= 0; z++) {
+					world.setBlockState(new BlockPos(x, this.ground + 1, z), Blocks.STONE.getDefaultState());
+				}
+			}
+			for (int x = 188; x <= 196; x++) {
+				for (int z = -20; z <= 0; z++) {
+					world.setBlockState(new BlockPos(x, this.ground + 1, z), Blocks.SNOW.getDefaultState().with(SnowBlock.LAYERS, 2));
+				}
+			}
+			world.setBlockState(fire, Blocks.CAMPFIRE.getDefaultState());
+			this.camera(server, 200.5, 11, -9.5, 0, 90);
+		}, client -> client.options.setPerspective(Perspective.FIRST_PERSON), "31_campfire_ring_from_above");
+		this.add(30, server -> this.camera(server, 200.5, 3.5, -24.5, 0, 18), client -> { }, "32_campfire_ring_side");
+		this.add(30, server -> this.camera(server, 202.5, 1.6, -6.5, 150, 30), client -> { }, "33_campfire_ring_inside");
+
+		// Habaneros: the crop's four stages on farmland (ages 0, 2, 4 and 7) and wild bushes on stone, grass and snow.
+		this.add(30, server -> {
+			ServerWorld world = server.getOverworld();
+			int[] ages = {0, 2, 4, 7};
+			for (int i = 0; i < ages.length; i++) {
+				BlockPos soil = new BlockPos(230 + i, this.ground, -10);
+				world.setBlockState(soil, Blocks.FARMLAND.getDefaultState());
+				world.setBlockState(soil.up(), ((net.minecraft.block.CropBlock) Habaneros.HABANERO_CROP).withAge(ages[i]));
+			}
+			net.minecraft.block.Block[] grounds = {Blocks.STONE, Blocks.GRASS_BLOCK, Blocks.SNOW_BLOCK};
+			for (int i = 0; i < grounds.length; i++) {
+				BlockPos soil = new BlockPos(230 + i, this.ground, -8);
+				world.setBlockState(soil, grounds[i].getDefaultState());
+				world.setBlockState(soil.up(), Habaneros.WILD_HABANERO.getDefaultState());
+			}
+			this.camera(server, 231.5, 2.2, -13.0, 0, 30);
+		}, client -> client.setScreen(null), "34_habanero_crop_and_wild");
+
+		// Add-on slots under the stats ("[🔥] [ ]"), a spicy dish and the flame extract itself.
+		this.add(20, server -> { }, client -> client.setScreen(new TooltipBoard(3)), "35_tooltip_flame_extract_chestplate");
+		this.add(10, server -> { }, client -> client.setScreen(new TooltipBoard(4)), "36_tooltip_empty_addon_slots_sword");
+		this.add(10, server -> { }, client -> client.setScreen(new TooltipBoard(5)), "37_tooltip_spicy_dish");
+		this.add(10, server -> { }, client -> client.setScreen(new TooltipBoard(6)), "38_tooltip_flame_extract");
+		this.add(5, server -> { }, client -> client.setScreen(null), null);
+
+		// A cooking pot with lava in it (poured in with a lava bucket) and three peppers: its menu shows a lava bucket
+		// next to the fire icon.
+		this.add(10, server -> {
+			ServerWorld world = server.getOverworld();
+			BlockPos pot = new BlockPos(240, this.ground + 2, -10);
+			world.setBlockState(pot.down(), Blocks.MAGMA_BLOCK.getDefaultState());
+			world.setBlockState(pot, net.minecraft.registry.Registries.BLOCK.get(Identifier.of("farmersdelight", "cooking_pot")).getDefaultState());
+			ServerPlayerEntity player = player(server);
+			player.changeGameMode(GameMode.CREATIVE);
+			player.teleport(world, 240.5, this.ground + 2, -12.5, 0.0f, 30.0f);
+			net.minecraft.util.hit.BlockHitResult hit = new net.minecraft.util.hit.BlockHitResult(
+					net.minecraft.util.math.Vec3d.ofCenter(pot), net.minecraft.util.math.Direction.UP, pot, false);
+			player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND, new ItemStack(Items.LAVA_BUCKET));
+			player.interactionManager.interactBlock(player, world, player.getMainHandStack(), net.minecraft.util.Hand.MAIN_HAND, hit);
+			try {
+				Object inventory = world.getBlockEntity(pot).getClass().getMethod("getInventory").invoke(world.getBlockEntity(pot));
+				java.lang.reflect.Method set = inventory.getClass().getMethod("setStackInSlot", int.class, ItemStack.class);
+				for (int i = 0; i < 3; i++) {
+					set.invoke(inventory, i, new ItemStack(Habaneros.HABANERO));
+				}
+				set.invoke(inventory, 7, new ItemStack(Items.GLASS_BOTTLE));
+			} catch (ReflectiveOperationException e) {
+				Frostbound.LOGGER.warn("Couldn't fill the scene's cooking pot", e);
+			}
+			player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND, ItemStack.EMPTY);
+		}, client -> { }, null);
+		// Opened a moment later, once the client has the pot (opening it in the same tick finds no pot client-side).
+		this.add(20, server -> {
+			BlockPos pot = new BlockPos(240, this.ground + 2, -10);
+			ServerPlayerEntity player = player(server);
+			player.interactionManager.interactBlock(player, server.getOverworld(), ItemStack.EMPTY, net.minecraft.util.Hand.MAIN_HAND,
+					new net.minecraft.util.hit.BlockHitResult(net.minecraft.util.math.Vec3d.ofCenter(pot), net.minecraft.util.math.Direction.UP, pot, false));
+		}, client -> { }, null);
+		this.add(30, server -> { }, client -> { }, "39_cooking_pot_with_lava");
+		this.add(5, server -> player(server).closeHandledScreen(), client -> { }, null);
+
+		this.planMushrooms();
 	}
+
+	/** The giant mushrooms in a row and up close, a cap's underside, a sprout's countdown, and a stem's active layer. */
+	private void planMushrooms() {
+		int z = -40;
+		this.add(40, server -> {
+			ServerWorld world = server.getOverworld();
+			int x = 300;
+			for (GiantMushroomShape shape : GiantMushroomShape.values()) {
+				GiantMushrooms.place(world, new BlockPos(x, this.ground + 1, z), shape);
+				x += 35;
+			}
+			Mushroom bare = GiantMushrooms.place(world, new BlockPos(x, this.ground + 1, z), GiantMushroomShape.TOADSTOOL);
+			bare.capPositions().forEach(p -> world.setBlockState(p, Blocks.AIR.getDefaultState()));
+			this.camera(server, 350.5, 16, z - 62, 0, 4);
+		}, client -> client.options.setPerspective(Perspective.FIRST_PERSON), null);
+		// Give the client time to load and draw the chunks out there.
+		this.add(160, server -> this.camera(server, 336.5, 10, z - 30, 0, 8), client -> { }, "40_mushrooms_row");
+		this.add(30, server -> this.camera(server, 306, 7, z - 15, 25, 4), client -> { }, "41_toadstool");
+		this.add(30, server -> this.camera(server, 340, 7, z - 14, 15, 10), client -> { }, "42_flatcap");
+		this.add(30, server -> this.camera(server, 378, 7, z - 15, 20, 0), client -> { }, "43_leaning");
+		this.add(30, server -> this.camera(server, 300.5, 1.5, z - 5.5, 0, -40), client -> { }, "44_toadstool_underside");
+		this.add(12, server -> {
+			ServerWorld world = server.getOverworld();
+			Mushroom m = GiantMushrooms.find(world, new BlockPos(300, this.ground + 1, z));
+			BlockPos hit = m.capPositions().stream().max(java.util.Comparator.comparingInt(BlockPos::getY)).orElseThrow();
+			MushroomSprouts.engage(world, hit, null);
+			BlockPos sprout = MushroomSprouts.growSprout(world, m);
+			BlockPos at = sprout != null ? sprout : hit.up();
+			player(server).changeGameMode(GameMode.SPECTATOR);
+			player(server).teleport(world, at.getX() + 0.5, at.getY() + 1.6, at.getZ() - 2.5, 0.0f, 30.0f);
+		}, client -> { }, "45_sprout_countdown");
+		this.add(30, server -> this.camera(server, 405.5, 18, z - 6, 0, 55), client -> { }, "46_stem_active_layer");
+		this.add(20, server -> { }, client -> client.setScreen(new DropsBoard()), "47_mushroom_drops");
+		this.add(5, server -> { }, client -> client.setScreen(null), null);
+		// Blocks a burst grew back (blighted) in the side of the toadstool facing the camera.
+		this.add(30, server -> {
+			ServerWorld world = server.getOverworld();
+			Mushroom m = GiantMushrooms.find(world, new BlockPos(300, this.ground + 1, z));
+			Vec3d eye = new Vec3d(306, this.ground + 7, z - 15);
+			List<BlockPos> near = m.capPositions().stream()
+					.sorted(java.util.Comparator.comparingDouble(p -> p.toCenterPos().squaredDistanceTo(eye))).limit(14).toList();
+			near.forEach(p -> world.setBlockState(p, Blocks.AIR.getDefaultState()));
+			MushroomSprouts.regrowNear(world, m, near.get(0), near.size());
+			this.camera(server, 306, 7, z - 15, 25, 4);
+		}, client -> { }, "48_regrown_cap");
+		// The spore counter in the corner, just after a gain.
+		this.add(8, server -> {
+			Spores.set(player(server), 1234);
+			Spores.add(player(server), 6);
+		}, client -> client.options.hudHidden = false, "49_spore_counter");
+		this.add(5, server -> { }, client -> client.options.hudHidden = true, null);
+		// Back home and let chunk loading settle before quitting (stopping mid-load can hang the shutdown).
+		this.add(60, server -> this.camera(server, 0, 10, 0, 0, 30), client -> { }, null);
+	}
+
+	/** The poses the armour shots show, left to right. */
+	private static final WolfAction[] ALPHA_POSES = {WolfAction.NONE, WolfAction.STALKING, WolfAction.CROUCH, WolfAction.LEAPING,
+			WolfAction.SLEEPING, WolfAction.COMMANDING, WolfAction.ROARING};
 
 	/** Puts {@code center} in the middle of the open imbuement menu and a copy of {@code ring} around it. */
 	private static void fillGrid(ServerPlayerEntity player, ItemStack center, ItemStack ring) {
@@ -336,7 +570,31 @@ public class SceneShots implements ClientModInitializer {
 		}
 	}
 
-	/** A screen that just draws the tooltip of one of a few frosty items. */
+	/** The giant mushrooms' drops: big, then at inventory size. */
+	private static final class DropsBoard extends Screen {
+		DropsBoard() {
+			super(Text.empty());
+		}
+
+		@Override
+		public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+			super.render(context, mouseX, mouseY, delta);
+			ItemStack[] stacks = {new ItemStack(GiantMushrooms.MUSHROOM_SAMPLE, 2)};
+			for (int i = 0; i < stacks.length; i++) {
+				MatrixStack matrices = context.getMatrices();
+				matrices.push();
+				matrices.translate(this.width / 2.0f - 90 + i * 110, 30, 0);
+				matrices.scale(5, 5, 1);
+				context.drawItem(stacks[i], 0, 0);
+				matrices.pop();
+				context.drawItem(stacks[i], this.width / 2 - 60 + i * 110, 140);
+				context.drawItemInSlot(this.textRenderer, stacks[i], this.width / 2 - 60 + i * 110, 140);
+				context.drawCenteredTextWithShadow(this.textRenderer, stacks[i].getName(), this.width / 2 - 50 + i * 110, 165, 0xFFFFFF);
+			}
+		}
+	}
+
+	/** A screen that just draws the tooltip of one of a few items (frosty gear, add-on slots, a spicy dish). */
 	private static final class TooltipBoard extends Screen {
 		private final int which;
 
@@ -354,12 +612,274 @@ public class SceneShots implements ClientModInitializer {
 			FrostTiers.setTier(sword, FrostTier.COLD);
 			ItemStack copper = new ItemStack(CopperGear.COPPER_SWORD);
 			FrostTiers.setTier(copper, FrostTier.ICY);
-			ItemStack[] stacks = {plate, sword, copper};
+			ItemStack lined = GearAddons.withAdded(new ItemStack(Items.IRON_CHESTPLATE), FlameExtract.ADDON);
+			FrostTiers.setTier(lined, FrostTier.FROZEN);
+			ItemStack plain = new ItemStack(Items.IRON_SWORD);
+			ItemStack stew = new ItemStack(net.minecraft.registry.Registries.ITEM.getOrEmpty(Identifier.of("farmersdelight", "beef_stew"))
+					.orElse(Items.RABBIT_STEW));
+			stew.set(Habaneros.SPICY, net.minecraft.util.Unit.INSTANCE);
+			ItemStack[] stacks = {plate, sword, copper, lined, plain, stew, new ItemStack(Habaneros.FLAME_EXTRACT)};
 			context.drawItemTooltip(this.textRenderer, stacks[this.which], 20, 30);
 		}
 	}
 
 	/** Puts the (spectating) player's camera at a spot relative to the ground, looking along yaw/pitch. */
+	/**
+	 * The Dry Forested Caves in a real world (seed 12345): finds a spot deep inside a cavern and the nearest ruin,
+	 * then shoots the floor, the roof, the ledges, the ruin, the wither skeletons and the surface over it. Logs how
+	 * long the chunks round the cavern took to generate.
+	 */
+	private void planDryCaves() {
+		BlockPos[] found = new BlockPos[4]; // cavern floor, a high ledge, the ruin's centre, a surface marker
+		CavernShape[] shape = new CavernShape[1];
+		this.add(40, server -> {
+			command(server, "gamerule doDaylightCycle false");
+			command(server, "gamerule doWeatherCycle false");
+			command(server, "gamerule doMobSpawning false");
+			command(server, "gamerule doFireTick false");
+			command(server, "time set 6000");
+			ServerWorld world = server.getOverworld();
+			var generator = world.getChunkManager().getChunkGenerator();
+			shape[0] = CavernShape.of(generator.getBiomeSource(), world.getChunkManager().getNoiseConfig().getMultiNoiseSampler());
+			// The nearest patch of the biome at cavern height, on a 64-block grid.
+			var source = generator.getBiomeSource();
+			var sampler = world.getChunkManager().getNoiseConfig().getMultiNoiseSampler();
+			BlockPos near = null;
+			for (int r = 0; r <= 100 && near == null; r++) {
+				for (int dx = -r; dx <= r && near == null; dx++) {
+					for (int dz = -r; dz <= r; dz++) {
+						if (Math.max(Math.abs(dx), Math.abs(dz)) == r
+								&& source.getBiome(dx * 16, CavernShape.SAMPLE_Y >> 2, dz * 16, sampler).matchesKey(DryCaves.BIOME)
+								&& shape[0].openness(dx * 64, dz * 64) > 0.97) {
+							near = new BlockPos(dx * 64, CavernShape.SAMPLE_Y, dz * 64);
+							break;
+						}
+					}
+				}
+			}
+			if (near == null) {
+				Frostbound.LOGGER.error("Scene: no Dry Forested Caves within 6400 blocks");
+				return;
+			}
+			for (int r = 0; r <= 192 && found[0] == null; r += 8) {
+				for (int dx = -r; dx <= r && found[0] == null; dx += 8) {
+					for (int dz = -r; dz <= r; dz += 8) {
+						if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
+							continue;
+						}
+						int x = near.getX() + dx, z = near.getZ() + dz;
+						CavernShape.Column c = shape[0].column(x, z);
+						if (c.tier() == CavernShape.Tier.FLOOR && c.room() >= 20 && shape[0].openness(x, z) > 0.97) {
+							found[0] = new BlockPos(x, c.floor(), z);
+							break;
+						}
+					}
+				}
+			}
+			if (found[0] == null) {
+				found[0] = near;
+			}
+			for (int r = 8; r <= 96 && found[1] == null; r += 2) {
+				for (int a = 0; a < 360; a += 10) {
+					int x = found[0].getX() + (int) (Math.cos(Math.toRadians(a)) * r), z = found[0].getZ() + (int) (Math.sin(Math.toRadians(a)) * r);
+					CavernShape.Column c = shape[0].column(x, z);
+					if (c.tier() == CavernShape.Tier.HIGH_LEDGE) {
+						found[1] = new BlockPos(x, c.floor(), z);
+						break;
+					}
+				}
+			}
+			int spots = 0;
+			for (int cx = -40; cx <= 40; cx++) {
+				for (int cz = -40; cz <= 40; cz++) {
+					if (com.frostbound.drycaves.ruins.NetherRuinStructure.spot(shape[0],
+							new net.minecraft.util.math.ChunkPos((found[0].getX() >> 4) + cx, (found[0].getZ() >> 4) + cz)).isPresent()) {
+						spots++;
+					}
+				}
+			}
+			Frostbound.LOGGER.info("Scene: {} of 6561 chunks round the cavern could hold a ruin", spots);
+			var ruin = world.getRegistryManager().get(RegistryKeys.STRUCTURE).getEntry(Frostbound.id("nether_ruin")).orElseThrow();
+			var located = generator.locateStructure(world, net.minecraft.registry.entry.RegistryEntryList.of(ruin), found[0], 80, false);
+			if (located != null) {
+				BlockPos start = located.getFirst();
+				int x = (start.getX() & ~15) + 8, z = (start.getZ() & ~15) + 8;
+				found[2] = new BlockPos(x, shape[0].column(x, z).floor() + 1, z);
+			}
+			Frostbound.LOGGER.info("Scene: Dry Forested Caves near {}: cavern floor {}, high ledge {}, ruin {}", near, found[0], found[1], found[2]);
+			// Generate the chunks round the cavern now, timed.
+			long t0 = System.nanoTime();
+			for (int cx = -4; cx <= 4; cx++) {
+				for (int cz = -4; cz <= 4; cz++) {
+					world.getChunk((found[0].getX() >> 4) + cx, (found[0].getZ() >> 4) + cz);
+				}
+			}
+			Frostbound.LOGGER.info("Scene: 81 chunks round the cavern generated in {} ms", (System.nanoTime() - t0) / 1_000_000);
+			// A patch of sand breaking through the snow up top (the surface marker), nearest the middle.
+			int markers = 0, bare = 0;
+			for (int dx = -64; dx <= 64; dx++) {
+				for (int dz = -64; dz <= 64; dz++) {
+					int x = found[0].getX() + dx, z = found[0].getZ() + dz;
+					BlockPos top = new BlockPos(x, world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z);
+					if (world.getBlockState(top).isIn(net.minecraft.registry.tag.BlockTags.SAND)) {
+						markers++;
+						boolean tree = false;
+						for (BlockPos p : BlockPos.iterate(top.add(-4, 1, -4), top.add(4, 2, 4))) {
+							tree |= world.getBlockState(p).isOf(Blocks.ACACIA_LOG);
+						}
+						if (!tree) {
+							bare++;
+							continue;
+						}
+						// Out in the open (no leaves over it) shows best.
+						if (world.getTopY(Heightmap.Type.MOTION_BLOCKING, x, z) - 1 != top.getY()) {
+							continue;
+						}
+						if (found[3] == null || top.getSquaredDistance(found[0]) < found[3].getSquaredDistance(found[0])) {
+							found[3] = top;
+						}
+					}
+				}
+			}
+			Frostbound.LOGGER.info("Scene: {} bare sand columns on the surface over the cavern ({} with no acacia within 4), nearest with one {}",
+					markers, bare, found[3]);
+			this.look(server, found[0].getX() + 0.5, found[0].getY() + 3.5, found[0].getZ() + 0.5, 0, 5);
+			this.waitFor = () -> true;
+		}, client -> {
+			this.waitFor = () -> false;
+			client.options.hudHidden = true;
+			client.options.setPerspective(Perspective.FIRST_PERSON);
+		}, null);
+		this.add(300, server -> { }, client -> { }, "50_drycaves_floor");
+		// What /locate biome does (the same search, from spawn), and what's at the spot it gives.
+		BlockPos[] located = new BlockPos[1];
+		this.add(5, server -> {
+			ServerWorld world = server.getOverworld();
+			var hit = world.locateBiome(b -> b.matchesKey(DryCaves.BIOME), new BlockPos(0, 64, 0), 6400, 32, 64);
+			if (hit == null) {
+				Frostbound.LOGGER.error("Scene: /locate biome found no Dry Forested Caves");
+				return;
+			}
+			BlockPos at = hit.getFirst();
+			world.getChunk(at);
+			int air = 0;
+			for (int y = at.getY(); y < at.getY() + 20; y++) {
+				air += world.getBlockState(at.withY(y)).isAir() ? 1 : 0;
+			}
+			Frostbound.LOGGER.info("Scene: /locate biome -> {}: biome there {}, standing on {}, {} of the 20 blocks over it air",
+					at, world.getBiome(at).getKey().map(k -> k.getValue().toString()).orElse("?"), world.getBlockState(at.down()), air);
+			located[0] = at.up(2);
+			// Face the way the cavern opens up most.
+			float yaw = 0;
+			double best = -1;
+			for (int a = 0; a < 360; a += 45) {
+				double open = shape[0].openness(at.getX() - (int) (Math.sin(Math.toRadians(a)) * 20), at.getZ() + (int) (Math.cos(Math.toRadians(a)) * 20));
+				if (open > best) {
+					best = open;
+					yaw = a;
+				}
+			}
+			player(server).addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+					net.minecraft.entity.effect.StatusEffects.NIGHT_VISION, 20 * 60 * 10, 0, false, false));
+			this.look(server, located[0].getX() + 0.5, located[0].getY(), located[0].getZ() + 0.5, yaw, 10);
+		}, client -> { }, null);
+		this.add(200, server -> { }, client -> { }, "59_drycaves_where_locate_leads");
+		this.add(40, server -> this.lookFrom(server, found[0], 3.5, 120, 5), client -> { }, "51_drycaves_floor_other_way");
+		this.add(40, server -> this.lookFrom(server, found[0], 2.5, 200, -55), client -> { }, "52_drycaves_roof");
+		this.add(40, server -> {
+			player(server).addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+					net.minecraft.entity.effect.StatusEffects.NIGHT_VISION, 20 * 60 * 10, 0, false, false));
+			this.lookFrom(server, found[0], 6, 60, 10);
+		}, client -> { }, "53_drycaves_night_vision");
+		this.add(200, server -> {
+			Frostbound.LOGGER.info("Scene: {} giant mushrooms grew in the caves' chunks", GiantMushrooms.all(server.getOverworld()).size());
+			// Acacias in the cave round the cavern: trunks standing on its floor or ledges.
+			ServerWorld world = server.getOverworld();
+			int trees = 0, caveChunks = 0, floorColumns = 0;
+			for (int cx = -4; cx <= 4; cx++) {
+				for (int cz = -4; cz <= 4; cz++) {
+					int x0 = ((found[0].getX() >> 4) + cx) << 4, z0 = ((found[0].getZ() >> 4) + cz) << 4;
+					boolean cave = false;
+					for (int dx = 0; dx < 16; dx++) {
+						for (int dz = 0; dz < 16; dz++) {
+							CavernShape.Column c = shape[0].column(x0 + dx, z0 + dz);
+							if (!c.isOpen()) {
+								continue;
+							}
+							cave = true;
+							floorColumns++;
+							BlockPos base = new BlockPos(x0 + dx, c.floor() + 1, z0 + dz);
+							if (world.getBlockState(base).isOf(Blocks.ACACIA_LOG)) {
+								trees++;
+							}
+						}
+					}
+					caveChunks += cave ? 1 : 0;
+				}
+			}
+			Frostbound.LOGGER.info("Scene: {} acacias in {} cave chunks round the cavern ({} floor columns: one per {})", trees, caveChunks,
+					floorColumns, trees == 0 ? 0 : floorColumns / trees);
+			if (found[1] != null) {
+				// From the main floor, looking at the ledge.
+				double dx = found[1].getX() - found[0].getX(), dz = found[1].getZ() - found[0].getZ();
+				double d = Math.sqrt(dx * dx + dz * dz);
+				float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+				this.look(server, found[1].getX() - dx / d * 18 + 0.5, found[1].getY() + 4, found[1].getZ() - dz / d * 18 + 0.5, yaw, 0);
+			}
+		}, client -> { }, "54_drycaves_ledge");
+		this.add(240, server -> {
+			if (found[2] != null) {
+				this.look(server, found[2].getX() + 14.5, found[2].getY() + 7, found[2].getZ() + 14.5, 135, 20);
+			}
+		}, client -> { }, "55_drycaves_ruin");
+		this.add(40, server -> {
+			if (found[2] != null) {
+				this.look(server, found[2].getX() - 13.5, found[2].getY() + 6, found[2].getZ() - 13.5, -45, 18);
+			}
+		}, client -> { }, "56_drycaves_ruin_other_side");
+		this.add(60, server -> {
+			ServerWorld world = server.getOverworld();
+			// A warband in formation, facing the camera: the Soldiers' shield line in front, the Archers drawing behind
+			// them, the Mage at the back with a summoned minion.
+			Object[][] band = {
+					{DryCaves.WITHER_SOLDIER, -1, 6}, {DryCaves.WITHER_SOLDIER, 1, 6},
+					{DryCaves.WITHER_ARCHER, -3, 8}, {DryCaves.WITHER_ARCHER, 3, 8},
+					{DryCaves.WITHER_MAGE, 0, 10}, {DryCaves.WITHER_MINION, 2, 10}};
+			for (Object[] member : band) {
+				@SuppressWarnings("unchecked")
+				var mob = ((EntityType<? extends net.minecraft.entity.mob.MobEntity>) member[0]).create(world);
+				BlockPos at = found[0].add((Integer) member[1], 0, (Integer) member[2]);
+				int floor = shape[0].column(at.getX(), at.getZ()).floor();
+				mob.refreshPositionAndAngles(at.getX() + 0.5, floor + 1, at.getZ() + 0.5, 180.0f, 0.0f);
+				mob.setHeadYaw(180.0f);
+				mob.setBodyYaw(180.0f);
+				mob.initialize(world, world.getLocalDifficulty(at), net.minecraft.entity.SpawnReason.COMMAND, null);
+				mob.setAiDisabled(true);
+				if (mob instanceof com.frostbound.drycaves.CaveWitherSkeleton.Archer) {
+					mob.setAttacking(true);
+				}
+				world.spawnEntity(mob);
+			}
+			this.look(server, found[0].getX() + 0.5, found[0].getY() + 2.6, found[0].getZ() + 1.0, 0, 8);
+		}, client -> { }, "57_drycaves_withers");
+		this.add(260, server -> {
+			player(server).removeStatusEffect(net.minecraft.entity.effect.StatusEffects.NIGHT_VISION);
+			BlockPos at = found[3] != null ? found[3] : found[0].withY(server.getOverworld().getTopY(Heightmap.Type.MOTION_BLOCKING, found[0].getX(), found[0].getZ()));
+			this.look(server, at.getX() + 0.5, at.getY() + 12, at.getZ() - 13.5, 0, 38);
+		}, client -> client.setScreen(null), "58_drycaves_surface_marker");
+	}
+
+	private void lookFrom(MinecraftServer server, BlockPos floor, double up, float yaw, float pitch) {
+		this.look(server, floor.getX() + 0.5, floor.getY() + up, floor.getZ() + 0.5, yaw, pitch);
+	}
+
+	/** Spectator camera at an absolute position. */
+	private void look(MinecraftServer server, double x, double y, double z, float yaw, float pitch) {
+		ServerPlayerEntity player = player(server);
+		player.changeGameMode(GameMode.SPECTATOR);
+		player.teleport(server.getOverworld(), x, y, z, yaw, pitch);
+	}
+
 	private void camera(MinecraftServer server, double x, double y, double z, float yaw, float pitch) {
 		ServerPlayerEntity player = player(server);
 		player.changeGameMode(GameMode.SPECTATOR);

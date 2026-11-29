@@ -1,0 +1,33 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "equipment",
+	"pattern": [
+		"CRC",
+		"GCG",
+		" B "
+	],
+	"key": {
+		"C": {
+			"ingredient": {
+				"item": "frostbound:compressed_coal"
+			},
+			"count": 8
+		},
+		"R": {
+			"item": "minecraft:redstone_block"
+		},
+		"G": {
+			"ingredient": {
+				"item": "minecraft:gold_ingot"
+			},
+			"count": 4
+		},
+		"B": {
+			"item": "minecraft:gold_block"
+		}
+	},
+	"result": {
+		"id": "frostbound:fireglade_robes",
+		"count": 1
+	}
+}

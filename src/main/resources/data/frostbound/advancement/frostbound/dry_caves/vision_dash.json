@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/mushroom_sample",
+	"display": {
+		"icon": {
+			"id": "frostbound:vision_dash_scroll"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.vision_dash.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.vision_dash.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"dash": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "vision_dash"
+			}
+		}
+	}
+}

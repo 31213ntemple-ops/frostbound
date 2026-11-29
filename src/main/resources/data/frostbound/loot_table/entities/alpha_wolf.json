@@ -25,7 +25,13 @@
 			"entries": [
 				{
 					"type": "minecraft:item",
-					"name": "frostbound:mark_of_the_pack"
+					"name": "frostbound:mark_of_the_pack",
+					"functions": [
+						{
+							"function": "frostbound:rare_drop",
+							"chance": 0.1
+						}
+					]
 				}
 			],
 			"conditions": [
@@ -49,16 +55,22 @@
 			"entries": [
 				{
 					"type": "minecraft:item",
-					"name": "frostbound:wolf_tooth"
+					"name": "frostbound:wolf_tooth",
+					"functions": [
+						{
+							"function": "minecraft:set_count",
+							"count": {
+								"type": "minecraft:uniform",
+								"min": 3,
+								"max": 6
+							}
+						}
+					]
 				}
 			],
 			"conditions": [
 				{
 					"condition": "minecraft:killed_by_player"
-				},
-				{
-					"condition": "minecraft:random_chance",
-					"chance": 0.1
 				}
 			]
 		}
