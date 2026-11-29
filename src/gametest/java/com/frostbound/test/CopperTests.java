@@ -150,9 +150,11 @@ public class CopperTests implements FabricGameTest {
 	@GameTest(templateName = EMPTY_STRUCTURE)
 	public void conductivityArcsToNearbyMobs(TestContext ctx) {
 		FrostboundConfig.ConductivityOptions config = FrostboundConfig.get().conductivity;
+		check(config.chance == 0.1f && config.damageMultiplier == 0.9f && config.chainFalloff == 0.05f,
+				"Conductivity should default to a 10% chance, 90% damage, 5% less each link");
 		float chance = config.chance;
 		try {
-			// A guaranteed proc: the pig next to the target takes 150%; the far pig, the player and the player's wolf don't.
+			// A guaranteed proc: the pig next to the target takes 90%; the far pig, the player and the player's wolf don't.
 			config.chance = 1.0f;
 			PlayerEntity player = swordsman(ctx);
 			PigEntity target = ctx.spawnEntity(EntityType.PIG, 1, 2, 1);
@@ -166,7 +168,7 @@ public class CopperTests implements FabricGameTest {
 
 			target.damage(ctx.getWorld().getDamageSources().playerAttack(player), 4.0f);
 			float expected = near.getMaxHealth() - 4.0f * config.damageMultiplier;
-			check(Math.abs(near.getHealth() - expected) < 0.01f, "the nearby pig should take 150% (" + expected + " health left), has " + near.getHealth());
+			check(Math.abs(near.getHealth() - expected) < 0.01f, "the nearby pig should take 90% (" + expected + " health left), has " + near.getHealth());
 			check(far.getHealth() == far.getMaxHealth(), "a pig 5 blocks away shouldn't be shocked");
 			check(pet.getHealth() == petHealth, "the attacker's own wolf shouldn't be shocked");
 			check(player.getHealth() == player.getMaxHealth(), "the attacker shouldn't be shocked");
@@ -200,13 +202,19 @@ public class CopperTests implements FabricGameTest {
 		for (int x = 1; x <= 6; x++) {
 			line.add(ctx.spawnEntity(EntityType.PIG, x * 2, 2, 1));
 		}
-		// Every roll passes: the chain runs the whole line, each pig shocked once, each for 150% of the hit (no compounding).
+		// Every roll passes: the chain runs the whole line, each pig shocked once, each link 5% weaker than the
+		// last (90%, 85%, 80%... of the hit, not compounding).
 		List<net.minecraft.entity.LivingEntity> hit = Conductivity.arc(player, target, 2.0f, () -> 0.0f);
 		check(hit.size() == line.size() && hit.containsAll(line), "the chain should reach all " + line.size() + " pigs, hit " + hit.size());
-		float expected = line.get(0).getMaxHealth() - 2.0f * FrostboundConfig.get().conductivity.damageMultiplier;
-		for (PigEntity pig : line) {
-			check(Math.abs(pig.getHealth() - expected) < 0.01f, "every pig should take exactly one 150% shock, one has " + pig.getHealth());
+		for (int i = 0; i < line.size(); i++) {
+			PigEntity pig = line.get(i);
+			float share = 0.9f - 0.05f * i;
+			check(Math.abs(Conductivity.linkMultiplier(i + 1) - share) < 0.001f, "link " + (i + 1) + " should deal " + share);
+			float expected = pig.getMaxHealth() - 2.0f * share;
+			check(Math.abs(pig.getHealth() - expected) < 0.01f, "pig " + (i + 1) + " down the chain should take one shock of "
+					+ Math.round(share * 100) + "%, has " + pig.getHealth() + " health");
 		}
+		check(Conductivity.linkMultiplier(40) == 0.05f, "a long chain never drops under 5%");
 		check(target.getHealth() == target.getMaxHealth(), "the struck mob isn't shocked by its own arc");
 
 		// Every later roll fails: only the first link happens.
@@ -227,8 +235,9 @@ public class CopperTests implements FabricGameTest {
 		check(!title.getStyle().isBold() && Formatting.GOLD.getColorValue().equals(title.getStyle().getColor().getRgb()),
 				"Conductivity should be gold, not bold");
 		FrostboundConfig.ConductivityOptions c = FrostboundConfig.get().conductivity;
-		String expected = Passive.number(c.chance * 100) + "% chance to deal " + Passive.number(c.damageMultiplier * 100)
-				+ "% damage to any mobs within " + Passive.number(c.radius) + " blocks of the targeted mob. Can chain endlessly.";
+		String expected = Passive.number(c.chance * 100) + "% chance to arc to mobs within " + Passive.number(c.radius)
+				+ "\nblocks of the target, for " + Passive.number(c.damageMultiplier * 100) + "% damage.\nEach mob hit can arc on in turn,\n"
+				+ Passive.number(c.chainFalloff * 100) + "% weaker each link down the chain.";
 		check(passive.description().getString().equals(expected), "description should be \"" + expected + "\", got \"" + passive.description().getString() + "\"");
 		check(Passive.number(0.05f * 100).equals("5") && Passive.number(1.5).equals("1.5"), "numbers should print as 5 and 1.5");
 		ctx.complete();

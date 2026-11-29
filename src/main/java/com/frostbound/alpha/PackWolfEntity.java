@@ -1,5 +1,6 @@
 package com.frostbound.alpha;
 
+import com.frostbound.Frostbound;
 import com.frostbound.config.FrostboundConfig;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
@@ -8,6 +9,8 @@ import net.minecraft.entity.ai.goal.LookAtEntityGoal;
 import net.minecraft.entity.ai.goal.SwimGoal;
 import net.minecraft.entity.ai.goal.WanderAroundFarGoal;
 import net.minecraft.entity.attribute.DefaultAttributeContainer;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.data.DataTracker;
@@ -22,20 +25,25 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtHelper;
+import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.registry.tag.DamageTypeTags;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldAccess;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 
 import java.util.UUID;
 
@@ -49,8 +57,17 @@ import java.util.UUID;
  *    time ({@link AlphaWolfEntity#tryClaimLunge}), sent in by the Alpha from wherever the prey isn't
  *    looking. Stare one down as it runs in and it breaks off (twice; then it calls the bluff). After
  *    a bite it falls back (hit and run). While the Alpha makes a big move the pack gives it room, when
- *    it barks two wolves leap from opposite sides (the Pincer), and when it howls they howl with it.
+ *    it barks two wolves leap from opposite sides (the Pincer).
  *  - When it dies, the rest of the pack is enraged ({@link AlphaWolfEntity#enrage}).
+ *  - In phase 1 of the fight it doesn't die: it {@link #goDown goes down} (DOWNED, lying on its side,
+ *    out of the fight and unhurtable) and gets back up when phase 2 starts. Wolves the Alpha's howl
+ *    summons ({@link #isSummoned}) are frost-pale, die as usual, drop nothing, and are gone by phase 2.
+ *  - In phase 2 it holds the ring round the duel ({@link PackGoals.RingGuardGoal}) and can't be hurt.
+ *  - In phase 3 it kneels, is called in to its Alpha and drained ({@link #drain}: its colour fades to
+ *    ash), then crumbles ({@link PhaseThreeGoals.CalledGoal}). It's mortal again.
+ *  - Untouched for a while it licks its wounds ({@code regen}).
+ *  - Whoever is about to attack shows it ({@link #hasIntent}): mane bristling, breath puffing, and
+ *    particles for what's coming (client tick and PackWolfModel).
  *  - Without its Alpha (killed, or gone for {@link #ALPHA_GRACE_TICKS}) it {@link #scatter scatters}:
  *    runs from the nearest player and vanishes once it has got away.
  *  - A den pack ({@link #getDen}) sleeps in its den until something attacks one of them, then the
@@ -71,6 +88,10 @@ public class PackWolfEntity extends WolfEntity {
 	public static final int WAKE_TICKS = 12;
 
 	private static final TrackedData<Byte> ACTION = DataTracker.registerData(PackWolfEntity.class, TrackedDataHandlerRegistry.BYTE);
+	private static final TrackedData<Boolean> SUMMONED = DataTracker.registerData(PackWolfEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+	private static final TrackedData<Boolean> INTENT = DataTracker.registerData(PackWolfEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+	private static final TrackedData<Float> DRAIN = DataTracker.registerData(PackWolfEntity.class, TrackedDataHandlerRegistry.FLOAT);
+	private static final Identifier SUMMONED_HEALTH = Frostbound.id("summoned_health");
 
 	@Nullable
 	private UUID alphaUuid;
@@ -87,6 +108,12 @@ public class PackWolfEntity extends WolfEntity {
 	boolean circling;
 	/** Times in a row a player has stared it down mid-run (see PackGoals.LungeGoal); reset by a bite. */
 	int gazeChecks;
+	/** Set when it's hit while latched on (Hamstring), so it lets go. */
+	boolean hitWhileLatched;
+	/** Phase 3: called in by the Alpha to be drained (see PhaseThreeGoals.CalledGoal). */
+	boolean called;
+	/** When it was last hurt (age), for licking its wounds. */
+	private int lastHurtAge = -100000;
 
 	/** The den this pack sleeps in (its centre), or null for a roaming pack. */
 	@Nullable
@@ -124,6 +151,9 @@ public class PackWolfEntity extends WolfEntity {
 	protected void initDataTracker(DataTracker.Builder builder) {
 		super.initDataTracker(builder);
 		builder.add(ACTION, (byte) WolfAction.NONE.ordinal());
+		builder.add(SUMMONED, false);
+		builder.add(INTENT, false);
+		builder.add(DRAIN, 0.0f);
 	}
 
 	@Override
@@ -131,8 +161,10 @@ public class PackWolfEntity extends WolfEntity {
 		this.goalSelector.add(0, new SwimGoal(this));
 		this.goalSelector.add(1, new PackGoals.RestGoal(this));
 		this.goalSelector.add(1, new PackGoals.ScatterGoal(this));
-		this.goalSelector.add(2, new PackGoals.ChorusGoal(this));
 		this.goalSelector.add(2, new PackGoals.PincerGoal(this));
+		this.goalSelector.add(2, new PackGoals.RingRushGoal(this));
+		this.goalSelector.add(2, new PackGoals.RingGuardGoal(this));
+		this.goalSelector.add(1, new PhaseThreeGoals.CalledGoal(this));
 		this.goalSelector.add(3, new PackGoals.LungeGoal(this));
 		this.goalSelector.add(4, new PackGoals.CircleGoal(this));
 		this.goalSelector.add(5, new PackGoals.GoToBedGoal(this));
@@ -153,7 +185,7 @@ public class PackWolfEntity extends WolfEntity {
 
 	/** Awake and not scattering, and for a den pack, not on its way back to bed (or already there). */
 	public boolean isUpForAFight() {
-		if (this.getAction().isResting() || this.scattering) {
+		if (this.getAction().isResting() || this.isDowned() || this.scattering) {
 			return false;
 		}
 		if (this.den == null) {
@@ -208,10 +240,49 @@ public class PackWolfEntity extends WolfEntity {
 				this.previousAction = this.lastSeenAction;
 				this.lastSeenAction = now;
 			}
+			// A summoned wolf sheds frost.
+			if (this.isSummoned() && this.random.nextFloat() < 0.15f) {
+				this.getWorld().addParticle(ParticleTypes.SNOWFLAKE, this.getParticleX(0.6), this.getRandomBodyY(), this.getParticleZ(0.6), 0.0, 0.01, 0.0);
+			}
+			this.showIntent(now);
 		}
 	}
 
 	private WolfAction lastSeenAction = WolfAction.NONE;
+	private static final DustParticleEffect HAMSTRING_DUST = new DustParticleEffect(new Vector3f(0.55f, 0.05f, 0.08f), 0.8f);
+
+	/**
+	 * Client: what it's about to do, shown on the wolf itself (with the poses in PackWolfModel): breath
+	 * puffing from its jaws on its way in and faster in the crouch, a low red haze under a Hamstring's
+	 * belly-crawl, teeth glinting before a Shield Rip, frost on the Alpha's forepaws as it rears to Maul.
+	 */
+	private void showIntent(WolfAction action) {
+		World world = this.getWorld();
+		boolean windup = action == WolfAction.CROUCH || action == WolfAction.LOW_CROUCH || action == WolfAction.RIP_WINDUP;
+		float yaw = this.headYaw * MathHelper.RADIANS_PER_DEGREE;
+		double fx = -MathHelper.sin(yaw);
+		double fz = MathHelper.cos(yaw);
+		double scale = this.getScale();
+		double mx = this.getX() + fx * 0.6 * scale;
+		double mz = this.getZ() + fz * 0.6 * scale;
+		double my = this.getEyeY() - 0.12 * scale;
+		if ((this.hasIntent() || windup) && this.age % (windup ? 2 : 5) == 0) {
+			world.addParticle(ParticleTypes.WHITE_SMOKE, mx, my, mz, fx * 0.04, 0.01, fz * 0.04);
+		}
+		if (action == WolfAction.LOW_CROUCH && this.age % 2 == 0) {
+			world.addParticle(HAMSTRING_DUST, this.getParticleX(0.5), this.getY() + 0.1, this.getParticleZ(0.5), 0.0, 0.0, 0.0);
+		}
+		if (action == WolfAction.RIP_WINDUP && this.age % 2 == 0) {
+			world.addParticle(ParticleTypes.CRIT, mx, my - 0.05, mz, fx * 0.1, 0.05, fz * 0.1);
+		}
+		if (action == WolfAction.REARING) {
+			for (int side = -1; side <= 1; side += 2) {
+				double px = this.getX() + fx * 0.45 * scale + fz * side * 0.2 * scale;
+				double pz = this.getZ() + fz * 0.45 * scale - fx * side * 0.2 * scale;
+				world.addParticle(ParticleTypes.SNOWFLAKE, px, this.getY() + 1.1 * scale, pz, 0.0, -0.02, 0.0);
+			}
+		}
+	}
 
 	// --- The pack ---
 
@@ -261,6 +332,144 @@ public class PackWolfEntity extends WolfEntity {
 	/** Times in a row a player has stared it down as it ran in. */
 	public int gazeChecks() {
 		return this.gazeChecks;
+	}
+
+	// --- Phase 1: going down; summoned wolves ---
+
+	/** Brought down in phase 1: lying on its side, out of the fight, until phase 2 starts. */
+	public boolean isDowned() {
+		return this.getAction() == WolfAction.DOWNED;
+	}
+
+	/** On its way in to attack (holding a bite's turn): the client shows it before the crouch. */
+	public boolean hasIntent() {
+		return this.dataTracker.get(INTENT);
+	}
+
+	public void setIntent(boolean intent) {
+		this.dataTracker.set(INTENT, intent);
+	}
+
+	/** How far it has been drained by the Siphon, 0 to 1 (synced: the client fades its colour to ash by it). */
+	public float drain() {
+		return this.dataTracker.get(DRAIN);
+	}
+
+	public void setDrain(float drain) {
+		this.dataTracker.set(DRAIN, MathHelper.clamp(drain, 0.0f, 1.0f));
+	}
+
+	/** Phase 3: called in by its Alpha. */
+	public boolean isCalled() {
+		return this.called;
+	}
+
+	/** Phase 3, with the Siphon under way: one of the pack its Alpha will feed on (it kneels, then comes when called). */
+	public boolean isAtTheSiphon() {
+		if (this instanceof AlphaWolfEntity || this.isSummoned() || this.scattering) {
+			return false;
+		}
+		AlphaWolfEntity alpha = this.getAlpha();
+		return alpha != null && alpha.phase() == 3 && alpha.isSiphoning();
+	}
+
+	/** One of the pack holding the ring in phase 2 (unhurtable meanwhile). */
+	public boolean isGuardingRing() {
+		if (this instanceof AlphaWolfEntity || this.isSummoned() || this.scattering) {
+			return false;
+		}
+		AlphaWolfEntity alpha = this.getAlpha();
+		return alpha != null && alpha.phase() == 2 && alpha.ringCenter() != null;
+	}
+
+	/** The most licking its wounds can heal it to. */
+	protected float regenCap() {
+		return this.getMaxHealth();
+	}
+
+	protected float regenPerSecond() {
+		return (float) FrostboundConfig.get().alphaWolf.regen.packPerSecond;
+	}
+
+	/** Summoned by the Alpha's howl: not needed to end phase 1, gone when phase 2 starts. */
+	public boolean isSummoned() {
+		return this.dataTracker.get(SUMMONED);
+	}
+
+	/** Makes it a summoned wolf, with phase 1's summoned health. */
+	public void setSummoned() {
+		this.dataTracker.set(SUMMONED, true);
+		EntityAttributeInstance health = this.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH);
+		if (health != null) {
+			double extra = FrostboundConfig.get().alphaWolf.phaseOne.summonedHealth - health.getBaseValue();
+			health.removeModifier(SUMMONED_HEALTH);
+			health.addPersistentModifier(new EntityAttributeModifier(SUMMONED_HEALTH, extra, EntityAttributeModifier.Operation.ADD_VALUE));
+		}
+		this.setHealth(this.getMaxHealth());
+	}
+
+	/** One of the wolves phase 1 has to bring down: its Alpha is fighting in phase 1, and it isn't summoned. */
+	public boolean goesDownInsteadOfDying() {
+		if (this instanceof AlphaWolfEntity || this.isSummoned() || this.scattering) {
+			return false;
+		}
+		// In phase 1 whether or not the fight has started: a wolf one-tapped in its sleep goes down too (and wakes the pack).
+		AlphaWolfEntity alpha = this.getAlpha();
+		return alpha != null && alpha.phase() == 1;
+	}
+
+	/**
+	 * Out of the fight: it drops onto its side with a whimper, lets go of its target and turn, and can't
+	 * be hurt until it gets up ({@link #getUp}). Its Alpha takes note ({@link AlphaWolfEntity#onWolfDowned}).
+	 */
+	public void goDown() {
+		this.setHealth(1.0f);
+		this.getNavigation().stop();
+		super.setTarget(null);
+		this.setAttacker(null);
+		this.setInSittingPose(false);
+		this.lunging = false;
+		this.circling = false;
+		this.setAction(WolfAction.DOWNED);
+		this.playSound(SoundEvents.ENTITY_WOLF_WHINE, 1.2f, 0.8f);
+		this.playSound(SoundEvents.ENTITY_WOLF_HURT, 1.0f, 0.7f);
+		if (this.getWorld() instanceof ServerWorld world) {
+			world.spawnParticles(ParticleTypes.SNOWFLAKE, this.getX(), this.getBodyY(0.5), this.getZ(), 14, 0.4, 0.2, 0.4, 0.03);
+			world.spawnParticles(ParticleTypes.DAMAGE_INDICATOR, this.getX(), this.getBodyY(0.8), this.getZ(), 4, 0.2, 0.1, 0.2, 0.1);
+		}
+		AlphaWolfEntity alpha = this.getAlpha();
+		if (alpha != null) {
+			alpha.onWolfDowned(this);
+		}
+	}
+
+	/** Back on its feet, healed: gets up (WAKING) and goes for {@code target}, if any. */
+	public void getUp(@Nullable LivingEntity target) {
+		if (!this.isDowned()) {
+			return;
+		}
+		this.setHealth(this.getMaxHealth());
+		this.wakeTarget = target;
+		this.pendingWake = -1;
+		this.setAction(WolfAction.WAKING);
+		this.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.0f, this.getSoundPitch());
+	}
+
+	@Override
+	protected void applyDamage(DamageSource source, float amount) {
+		super.applyDamage(source, amount);
+		if (!this.getWorld().isClient && this.getHealth() <= 0.0f && !source.isIn(DamageTypeTags.BYPASSES_INVULNERABILITY)
+				&& this.goesDownInsteadOfDying()) {
+			this.goDown();
+		}
+	}
+
+	/** Summoned wolves drop nothing. */
+	@Override
+	protected void dropLoot(DamageSource source, boolean causedByPlayer) {
+		if (!this.isSummoned()) {
+			super.dropLoot(source, causedByPlayer);
+		}
 	}
 
 	// --- The den: sleeping and waking ---
@@ -360,8 +569,8 @@ public class PackWolfEntity extends WolfEntity {
 
 	@Override
 	public void setTarget(@Nullable LivingEntity target) {
-		// A scattering wolf won't be drawn back into the fight, even when hit, and a resting one isn't up yet.
-		if (target != null && (this.scattering || this.getAction().isResting())) {
+		// A scattering wolf won't be drawn back into the fight, even when hit, and a resting or downed one isn't up.
+		if (target != null && (this.scattering || this.getAction().isResting() || this.isDowned())) {
 			return;
 		}
 		super.setTarget(target);
@@ -369,10 +578,27 @@ public class PackWolfEntity extends WolfEntity {
 
 	@Override
 	public boolean damage(DamageSource source, float amount) {
+		if (this.isDowned() && !source.isIn(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			return false; // down and out of the fight: nothing more to do to it
+		}
+		if (this.isGuardingRing() && !source.isIn(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			if (this.getWorld() instanceof ServerWorld world && source.getAttacker() != null) {
+				world.spawnParticles(ParticleTypes.SNOWFLAKE, this.getX(), this.getBodyY(0.6), this.getZ(), 6, 0.3, 0.2, 0.3, 0.02);
+				this.playSound(SoundEvents.ENTITY_WOLF_GROWL, 0.8f, 1.4f);
+			}
+			return false; // holding the ring: it isn't part of this fight
+		}
+		boolean wasResting = this.getAction().isResting();
 		boolean hurt = super.damage(source, amount);
-		if (!this.getWorld().isClient && this.isAlive() && source.getAttacker() instanceof LivingEntity attacker
-				&& !(attacker instanceof PackWolfEntity)) {
-			if (this.getAction().isResting()) {
+		if (hurt) {
+			this.lastHurtAge = this.age;
+		}
+		if (hurt && this.getAction() == WolfAction.LATCHED) {
+			this.hitWhileLatched = true;
+		}
+		if (!this.getWorld().isClient && source.getAttacker() instanceof LivingEntity attacker && !(attacker instanceof PackWolfEntity)) {
+			// Hit in its sleep (even brought down by the one blow, or killed outright): the whole pack wakes.
+			if (wasResting || this.isDowned() || (!this.isAlive() && this.getAlpha() != null && !this.getAlpha().isFighting())) {
 				AlphaWolfEntity alpha = this.getAlpha();
 				if (alpha != null) {
 					alpha.wake(attacker);
@@ -405,6 +631,20 @@ public class PackWolfEntity extends WolfEntity {
 				this.finishWaking();
 			}
 			return;
+		}
+		if (action == WolfAction.DOWNED) {
+			// Its Alpha gone or the fight over without it: it gets up (and runs or goes home like the rest).
+			AlphaWolfEntity alpha = this.getAlpha();
+			// (The intermission gets the pack up one by one: see AlphaWolfEntity.tickIntermission.)
+			if (alpha == null || alpha.phase() > 1 && !alpha.inIntermission() || !alpha.isFighting() && alpha.calmTicks > 40) {
+				this.getUp(null);
+			}
+			return;
+		}
+		// Licking its wounds.
+		if (this.age % 20 == 0 && this.age - this.lastHurtAge > AlphaWolfEntity.ticks(FrostboundConfig.get().alphaWolf.regen.delaySeconds)
+				&& this.getHealth() < this.regenCap()) {
+			this.setHealth(Math.min(this.regenCap(), this.getHealth() + this.regenPerSecond()));
 		}
 
 		LivingEntity target = this.getTarget();
@@ -482,16 +722,21 @@ public class PackWolfEntity extends WolfEntity {
 	public void tickAngerLogic(ServerWorld world, boolean angerPersistent) {
 	}
 
+	@Override
+	protected int getXpToDrop() {
+		return this.isSummoned() ? 0 : 3;
+	}
+
 	/** Hostile monsters, gone in Peaceful. */
 	@Override
 	protected boolean isDisallowedInPeaceful() {
 		return true;
 	}
 
-	/** A sleeping wolf can't be shoved around the den. */
+	/** A sleeping or downed wolf can't be shoved around the den. */
 	@Override
 	public boolean isPushable() {
-		return !this.getAction().isResting() && super.isPushable();
+		return !this.getAction().isResting() && !this.isDowned() && super.isPushable();
 	}
 
 	/** The raised, bristling tail of an angry wolf, except asleep (the model lays it down). */
@@ -505,17 +750,12 @@ public class PackWolfEntity extends WolfEntity {
 		if (this.isSleeping()) {
 			return SoundEvents.ENTITY_FOX_SLEEP;
 		}
-		return this.scattering ? SoundEvents.ENTITY_WOLF_WHINE : SoundEvents.ENTITY_WOLF_GROWL;
+		return this.scattering || this.isDowned() ? SoundEvents.ENTITY_WOLF_WHINE : SoundEvents.ENTITY_WOLF_GROWL;
 	}
 
 	@Override
 	protected float getSoundVolume() {
-		return this.isSleeping() ? 0.5f : super.getSoundVolume();
-	}
-
-	@Override
-	protected int getXpToDrop() {
-		return 3;
+		return this.isSleeping() || this.isDowned() ? 0.5f : super.getSoundVolume();
 	}
 
 	@Override
@@ -536,8 +776,10 @@ public class PackWolfEntity extends WolfEntity {
 		if (this.bed != null) {
 			nbt.put("FrostboundBed", NbtHelper.fromBlockPos(this.bed));
 		}
-		// Asleep stays asleep; anything mid-move comes back standing.
+		// Asleep stays asleep, down stays down; anything mid-move comes back standing.
 		nbt.putBoolean("FrostboundSleeping", this.isSleeping());
+		nbt.putBoolean("FrostboundDowned", this.isDowned());
+		nbt.putBoolean("FrostboundSummoned", this.isSummoned());
 	}
 
 	@Override
@@ -547,6 +789,8 @@ public class PackWolfEntity extends WolfEntity {
 		this.scattering = nbt.getBoolean("FrostboundScattering");
 		this.den = NbtHelper.toBlockPos(nbt, "FrostboundDen").orElse(null);
 		this.bed = NbtHelper.toBlockPos(nbt, "FrostboundBed").orElse(null);
-		this.setAction(nbt.getBoolean("FrostboundSleeping") ? WolfAction.SLEEPING : WolfAction.NONE);
+		this.setAction(nbt.getBoolean("FrostboundSleeping") ? WolfAction.SLEEPING
+				: nbt.getBoolean("FrostboundDowned") ? WolfAction.DOWNED : WolfAction.NONE);
+		this.dataTracker.set(SUMMONED, nbt.getBoolean("FrostboundSummoned"));
 	}
 }

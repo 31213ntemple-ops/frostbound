@@ -114,10 +114,12 @@ public final class FrostboundConfig {
 	public ConductivityOptions conductivity = new ConductivityOptions();
 
 	public static final class ConductivityOptions {
-		/** Chance per melee hit that it arcs (0.05 = 5%; 0 turns it off). */
-		public float chance = 0.05f;
-		/** Arc damage as a multiple of the hit's damage (1.5 = 150%). */
-		public float damageMultiplier = 1.5f;
+		/** Chance per melee hit that it arcs, and per shocked mob that it arcs on (0.1 = 10%; 0 turns it off). */
+		public float chance = 0.1f;
+		/** The first arc's damage as a multiple of the hit's damage (0.9 = 90%)... */
+		public float damageMultiplier = 0.9f;
+		/** ...less this much for every link further down the chain (0.05: 90%, 85%, 80%...), never under 5%. */
+		public float chainFalloff = 0.05f;
 		/** How far from the struck mob the arc reaches, in blocks. */
 		public double radius = 1.5;
 	}
@@ -206,20 +208,26 @@ public final class FrostboundConfig {
 	public AlphaWolfOptions alphaWolf = new AlphaWolfOptions();
 
 	public static final class AlphaWolfOptions {
-		/** The Alpha's health (90 = 45 hearts), bite damage (2 = one heart, before armour) and size. */
-		public double health = 90.0;
+		/** The Alpha's health (200 = 100 hearts; phase 1 hardly touches it, the duel and after are what it's for), bite damage (2 = one heart, before armour) and size. */
+		public double health = 200.0;
 		public double damage = 5.0;
 		public double scale = 1.5;
 		/** Each pack wolf's health and bite damage. */
 		public double packWolfHealth = 12.0;
 		public double packWolfDamage = 3.0;
 		/** Wolves in a new pack, counting the Alpha, and the most the Alpha can ever lead at once. */
-		public int initialPackSize = 7;
-		public int maxPackSize = 9;
+		public int initialPackSize = 11;
+		public int maxPackSize = 15;
 		/** How many pack wolves may lunge at once; the rest circle and wait their turn (the Alpha lunges on its own). */
 		public int simultaneousAttackers = 3;
 		/** Ticks (20 = 1 s) a wolf crouches and growls before it lunges, so the bite can be seen coming. */
 		public int lungeWindupTicks = 14;
+		/**
+		 * The fight's three phases: the two hitches on the boss bar, as shares of the Alpha's health,
+		 * highest first (0.66 = two thirds). Damage stops at a hitch, so no hit skips a phase; reaching
+		 * one starts the next phase.
+		 */
+		public double[] phaseHitches = {0.66, 0.33};
 		/** Below this share of its health (0.5 = half) the Alpha is Bloodied: it roars, speeds up and starts to Charge. */
 		public double bloodiedBelow = 0.5;
 		/** Movement speed bonus while Bloodied (0.15 = 15% faster). */
@@ -227,7 +235,6 @@ public final class FrostboundConfig {
 		/** Seconds between the Alpha's big moves (Pounce, Charge), before and after it's Bloodied. */
 		public double moveIntervalSeconds = 4.5;
 		public double bloodiedMoveIntervalSeconds = 3.0;
-		public CallOfThePack callOfThePack = new CallOfThePack();
 		public Pounce pounce = new Pounce();
 		public Charge charge = new Charge();
 		public DrainingBite drainingBite = new DrainingBite();
@@ -235,6 +242,184 @@ public final class FrostboundConfig {
 		public Den den = new Den();
 		public Hunting hunting = new Hunting();
 		public Pincer pincer = new Pincer();
+		public PhaseOne phaseOne = new PhaseOne();
+		public PhaseTwo phaseTwo = new PhaseTwo();
+		public PhaseThree phaseThree = new PhaseThree();
+		public Regen regen = new Regen();
+		public ShieldRip shieldRip = new ShieldRip();
+	}
+
+	/**
+	 * Phase 3, the Siphon. The ring breaks and the pack kneels; one by one the Alpha calls them in (a
+	 * wolf every releaseIntervalSeconds, walking at walkSpeed), and each that reaches it is drained over
+	 * drainTicks (its colour fades to ash, a crimson stream pours into the Alpha's jaws) and crumbles. The
+	 * pack is mortal now: kill a wolf on its way in, or even mid-drain, and the Alpha gets nothing from it.
+	 * Nothing hurts the Alpha while it feeds (at most maxSeconds). Each wolf it drains makes it bigger
+	 * and stronger for the final duel (per wolf: stackScale more size, stackDamage more bite damage and
+	 * stackHitShare more from its big moves, stackSpeed more speed, stackInterval shorter between big
+	 * moves, stackToughness less damage taken, never under minDamageTaken).
+	 */
+	public static final class PhaseThree {
+		public double firstReleaseSeconds = 2.0;
+		public double releaseIntervalSeconds = 1.6;
+		public double walkSpeed = 0.9;
+		public int drainTicks = 40;
+		public double queueRadius = 3.6;
+		public double maxSeconds = 45.0;
+		public double stackScale = 0.04;
+		public double stackDamage = 1.0;
+		public double stackHitShare = 0.06;
+		public double stackSpeed = 0.03;
+		public double stackInterval = 0.05;
+		public double stackToughness = 0.03;
+		public double minDamageTaken = 0.3;
+	}
+
+	/**
+	 * Untouched for a while, a wolf licks its wounds: no damage for delaySeconds and it heals this much a
+	 * second (the Alpha never past the top of its phase). Downed and sleeping wolves don't.
+	 */
+	public static final class Regen {
+		public double delaySeconds = 8.0;
+		public double packPerSecond = 1.0;
+		public double alphaPerSecond = 2.0;
+	}
+
+	/**
+	 * Shield Rip: hold a shield up at a pack wolf in front of you and its bite comes for the rim instead
+	 * (head twisted, jaw wide, teeth glinting): it tears the guard down for shieldTicks and the bite
+	 * lands. One at a time across the pack, every cooldownSeconds at most.
+	 */
+	public static final class ShieldRip {
+		public double cooldownSeconds = 8.0;
+		public int shieldTicks = 100;
+		/** How recently (ticks) the prey must have been blocking for the bite to go for the shield. */
+		public int blockedWithinTicks = 30;
+	}
+
+	/**
+	 * Phase 2, the duel. After an intermission (the pack gets up and takes the ring, the Alpha walks out
+	 * and roars) the pack holds a ring round the den and the Alpha fights alone. The ring wolves can't be
+	 * hurt and bite anyone who comes within guardRange; step outside the ring and the Alpha heals; arrows
+	 * glance off it.
+	 */
+	public static final class PhaseTwo {
+		public double intermissionSeconds = 8.0;
+		/** Share of damage the Alpha takes from phase 2 on (0.6 = 60%): its hide is up. */
+		public double duelDamageTaken = 0.6;
+		/** Seconds between its big moves in the duel, before and after it's Bloodied; ticks between its bites. */
+		public double moveIntervalSeconds = 2.5;
+		public double bloodiedMoveIntervalSeconds = 1.8;
+		public int lungeCooldownTicks = 20;
+		/** How close it paces round you between attacks (blocks). */
+		public double circleRadius = 3.5;
+		/** The duel's Pounce: its tell, and how long it stands winded after a single one. */
+		public int pounceWindupTicks = 18;
+		public int pounceRecoverTicks = 14;
+		/** How far out the ring is from the den's centre (inside the wall, outside the pillars). */
+		public double ringRadius = 13.0;
+		public double guardRange = 3.0;
+		/** Each ring wolf paces this share of the gap to its neighbours, back and forth, so the ring never stands still. */
+		public double guardPace = 0.35;
+		public int guardWindupTicks = 12;
+		public int guardCooldownTicks = 30;
+		/** Outside the ring for outsideGraceTicks, the Alpha heals outsideHealPerSecond (never past the first hitch). */
+		public int outsideGraceTicks = 10;
+		public double outsideHealPerSecond = 6.0;
+		/** Its bite comes as a combo of comboBites, comboGapTicks apart. */
+		public int comboBites = 2;
+		public int bloodiedComboBites = 3;
+		public int comboGapTicks = 6;
+		/** After a Pounce lands it may go again at once (shorter tell); the last one leaves it winded for longer. */
+		public double pounceChainChance = 0.4;
+		public double bloodiedPounceChainChance = 0.7;
+		public int chainWindupTicks = 13;
+		public int chainRecoverTicks = 24;
+		/** Prowl: it runs the inside of the ring for up to prowlTicks, then pounces from there (a shorter tell). */
+		public double prowlCooldownSeconds = 8.0;
+		public int prowlTicks = 50;
+		public int prowlWindupTicks = 14;
+		/** Charge before it's Bloodied, this share of its big moves at range. */
+		public double chargeChance = 0.3;
+		/**
+		 * Maul, up close: it rears up (frost on its forepaws, a red ring where it will land, which stops
+		 * maulLockTicks before) and slams both paws down. A raised shield is broken (shieldRip.shieldTicks)
+		 * and takes maulBlockedShare of the damage; anyone else in the ring takes it all. It has its own
+		 * cooldown (not the other big moves'), and comes at once at someone hiding behind a shield.
+		 */
+		public double maulRange = 5.5;
+		public int maulWindupTicks = 15;
+		public int maulLockTicks = 5;
+		public double maulRadius = 1.8;
+		public double maulDamage = 7.0;
+		public double maulBlockedShare = 0.5;
+		public double maulCooldownSeconds = 3.5;
+		public int maulRecoverTicks = 20;
+	}
+
+	/**
+	 * Phase 1, the pack: the Alpha stays on its dais giving orders and howling, and the fight is about
+	 * bringing down every wolf it started with. They don't die: they go down, hurt, and get back up when
+	 * phase 2 starts. Each one down takes its share of the bar to the first hitch.
+	 */
+	public static final class PhaseOne {
+		/** Share of damage the Alpha takes in phase 1 (0.1 = a tenth): enough to break off a howl, never the way through. */
+		public double alphaDamageTaken = 0.1;
+		/** The howl: seconds into the fight before the first, between them, and how long it sits and howls before the pack answers. */
+		public double firstHowlSeconds = 10.0;
+		public double howlIntervalSeconds = 22.0;
+		public double howlWindupSeconds = 3.5;
+		/** Damage (before alphaDamageTaken) the Alpha has to take during the howl to cut it off, and the wait before it tries again. */
+		public double howlInterruptDamage = 8.0;
+		public double interruptedRetrySeconds = 12.0;
+		/** An answered howl heals every standing wolf this much for each wolf standing, and summons this many (never more than maxSummoned alive at once). */
+		public double healPerWolf = 0.5;
+		public int wolvesPerHowl = 2;
+		public int maxSummoned = 4;
+		/** Summoned wolves: frost-pale, not needed to end the phase, and gone when phase 2 starts. */
+		public double summonedHealth = 8.0;
+		/** Rebuff: stand within rebuffRange of the Alpha for rebuffAfterTicks and it snarls (rebuffWindupTicks) and swats you away. */
+		public double rebuffRange = 3.5;
+		public int rebuffAfterTicks = 15;
+		public int rebuffWindupTicks = 14;
+		public double rebuffDamage = 2.0;
+		public double rebuffKnockback = 1.6;
+		public int rebuffCooldownTicks = 50;
+		/**
+		 * Close the Ring: the Alpha barks and every wolf round you crouches while a ring on the ground
+		 * closes in on you; it stops following you lockTicks before they all leap at once. Anyone still
+		 * within radius of its centre takes damage once; then the wolves stand winded for recoverTicks.
+		 */
+		public double ringFirstSeconds = 12.0;
+		public double ringIntervalSeconds = 16.0;
+		public int ringWindupTicks = 24;
+		public int ringLockTicks = 8;
+		public double ringDamage = 6.0;
+		public double ringRadius = 1.6;
+		public int ringRecoverTicks = 24;
+		public int ringMinWolves = 3;
+		/**
+		 * Hamstring: a bite from right behind you (a belly-low crouch and a deep snarl first) latches on:
+		 * Slowness (slownessLevel) for holdTicks or until you hit the wolf, and the next wolf is sent at
+		 * once. One at a time across the pack, every cooldownSeconds at most.
+		 */
+		public double hamstringCooldownSeconds = 7.0;
+		public int hamstringHoldTicks = 30;
+		public int hamstringSlownessLevel = 3;
+		/** Pull Down: a wolf leaps up to prey standing up to this many blocks above it, knocking it off. */
+		public double pullDownMaxHeight = 4.5;
+		public double pullDownKnockback = 1.0;
+		/**
+		 * The pack attacks as a group of assaultSize (the wolves nearest you, topped up from the rest as
+		 * they go down); the others hold a wider flank, flankRadius out, and only bite someone who comes
+		 * within flankBiteRange of them.
+		 */
+		public int assaultSize = 5;
+		public double flankRadius = 8.5;
+		public double flankBiteRange = 3.5;
+		/** With this many required wolves left standing they get desperate: bites come this much sooner and they won't be stared down. */
+		public int lastWolves = 2;
+		public double lastWolvesCooldown = 0.5;
 	}
 
 	/** How the pack hunts as one: surrounding you first, then biting from where you aren't looking. */
@@ -242,7 +427,7 @@ public final class FrostboundConfig {
 		/** Seconds a pack spends spreading out round new prey before the first bite. */
 		public double encircleSeconds = 1.5;
 		/** Pack wolves circle this far out (blocks), evenly spaced; the Alpha paces outside the ring. */
-		public double ringRadius = 5.0;
+		public double ringRadius = 4.5;
 		/**
 		 * A wolf running in while a player looks straight at it (within this many degrees; 0 = off) breaks
 		 * off and slinks back, up to gazeHoldsOff times in a row; after that it calls the bluff.
@@ -264,22 +449,6 @@ public final class FrostboundConfig {
 		public int recoverTicks = 16;
 		/** The two must be at least this many degrees apart round you. */
 		public double minAngleDegrees = 120.0;
-	}
-
-	public static final class CallOfThePack {
-		/** Seconds into a fight before the first howl, and between howls. */
-		public double firstCallSeconds = 12.0;
-		public double intervalSeconds = 30.0;
-		/** Seconds the Alpha sits and howls before the pack answers. */
-		public double windupSeconds = 2.0;
-		/** Damage the Alpha has to take during the howl to cut it off (no wolves, no healing), and the wait before it tries again. */
-		public double interruptDamage = 8.0;
-		public double interruptedRetrySeconds = 10.0;
-		/** Wolves each howl summons (never past maxPackSize), and the most it can summon in one fight. */
-		public int wolvesPerCall = 2;
-		public int maxReinforcements = 12;
-		/** Health each living wolf heals for each wolf alive (0.5 = a quarter heart; 3 alive heal 1.5 each). */
-		public double healPerWolf = 0.5;
 	}
 
 	public static final class Pounce {
@@ -676,8 +845,24 @@ public final class FrostboundConfig {
 				if (config.alphaWolf == null) {
 					config.alphaWolf = new AlphaWolfOptions();
 				}
-				if (config.alphaWolf.callOfThePack == null) {
-					config.alphaWolf.callOfThePack = new CallOfThePack();
+				double[] hitches = config.alphaWolf.phaseHitches;
+				if (hitches == null || hitches.length != 2 || !(hitches[0] < 1.0 && hitches[0] > hitches[1] && hitches[1] > 0.0)) {
+					config.alphaWolf.phaseHitches = new AlphaWolfOptions().phaseHitches;
+				}
+				if (config.alphaWolf.phaseOne == null) {
+					config.alphaWolf.phaseOne = new PhaseOne();
+				}
+				if (config.alphaWolf.phaseThree == null) {
+					config.alphaWolf.phaseThree = new PhaseThree();
+				}
+				if (config.alphaWolf.phaseTwo == null) {
+					config.alphaWolf.phaseTwo = new PhaseTwo();
+				}
+				if (config.alphaWolf.regen == null) {
+					config.alphaWolf.regen = new Regen();
+				}
+				if (config.alphaWolf.shieldRip == null) {
+					config.alphaWolf.shieldRip = new ShieldRip();
 				}
 				if (config.alphaWolf.drainingBite == null) {
 					config.alphaWolf.drainingBite = new DrainingBite();

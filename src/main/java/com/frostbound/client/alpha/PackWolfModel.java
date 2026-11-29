@@ -24,7 +24,20 @@ import net.minecraft.util.math.MathHelper;
  *  - RECOVERING: head low, sides heaving.
  *  - STALKING (circling its prey): head down level with its shoulders, shoulders hunched, tail held
  *    straight out, creeping; it blends in so a wolf settling into the ring sinks into the pose.
- *  - COMMANDING (the Alpha's Pincer order): stands tall, head high, and snaps it forward with each bark.
+ *  - COMMANDING (the Alpha's Pincer or Close the Ring order): stands tall, head high, and snaps it forward with each bark.
+ *  - DOWNED (phase 1): limp, legs slack, head down, slow ragged breaths; the renderer lays it on its side.
+ *  - LOW_CROUCH (a Hamstring's tell): belly to the ground, head lower still, tail down: unlike a lunge's
+ *    crouch (tail high), so the one behind you reads differently.
+ *  - LATCHED (Hamstring holding on): braced backwards, legs dug in, head low and shaking.
+ *  - RIP_WINDUP (a Shield Rip's tell): crouched with its head twisted sideways, jaw thrust out.
+ *  - REARING (the Alpha's Maul): up on its hind legs, forepaws high and spread, head back.
+ *  - PROWLING (the Alpha running the ring): head and body low, tail straight out.
+ *  - The Siphon: KNEELING (front legs folded, head bowed, tail down), CALLED (walking in as if pulled:
+ *    head hanging, tail limp), SIPHONED (held at the Alpha's jaws: rigid, head thrown back, shaking,
+ *    sagging and splaying as it's drained), SIPHONING (the Alpha planted, head low and thrust forward,
+ *    sides heaving). Each time the Alpha feeds it rears back for a moment.
+ *  - On its way in to attack (and through any windup) its mane bristles up and, on the way in, its
+ *    tail lashes, so you can see which wolf is coming.
  *
  * Every part is reset to its default before posing, so poses never leak into the next frame.
  */
@@ -68,6 +81,9 @@ public class PackWolfModel extends WolfEntityModel<PackWolfEntity> {
 	@Override
 	public void setAngles(PackWolfEntity wolf, float limbAngle, float limbDistance, float animationProgress, float headYaw, float headPitch) {
 		super.setAngles(wolf, limbAngle, limbDistance, animationProgress, headYaw, headPitch);
+		this.neck.xScale = 1.0f;
+		this.neck.yScale = 1.0f;
+		this.neck.zScale = 1.0f;
 		WolfAction action = wolf.getAction();
 		float p = wolf.actionProgress(this.tickDelta);
 		float time = wolf.age + this.tickDelta;
@@ -109,9 +125,142 @@ public class PackWolfModel extends WolfEntityModel<PackWolfEntity> {
 			case ROARING -> this.roar(p);
 			case STALKING -> this.stalk(ease(p / 6.0f), time);
 			case COMMANDING -> this.command(p);
+			case DOWNED -> this.downed(time);
+			case LOW_CROUCH -> {
+				float t = ease(p / 4.0f);
+				this.crouch(t * 1.3f, 0.02f, time);
+				this.torso.pivotY += 1.0f * t;
+				this.neck.pivotY += 1.2f * t;
+				this.head.pivotY += 1.6f * t;
+				this.head.pivotZ -= 0.8f * t;
+				this.head.pitch = MathHelper.lerp(t, this.head.pitch, 0.25f);
+				this.tail.pitch = MathHelper.lerp(t, 1.75f, 0.7f);
+			}
+			case LATCHED -> this.latched(time);
+			case RIP_WINDUP -> {
+				float t = ease(p / 4.0f);
+				this.crouch(t, 0.12f, time);
+				this.head.roll = 0.5f * t;
+				this.head.pivotZ -= 1.0f * t;
+				this.head.pitch -= 0.2f * t;
+				this.tail.pitch = 1.6f;
+			}
+			case REARING -> this.rear(p);
+			case KNEELING -> this.kneel(ease(p / 8.0f));
+			case CALLED -> {
+				this.headDown(0.9f, 0.5f);
+				this.head.roll = MathHelper.sin(time * 0.11f) * 0.08f;
+				this.tail.pitch = 0.55f;
+			}
+			case SIPHONED -> this.siphoned(wolf.drain(), time);
+			case SIPHONING -> {
+				float heave = MathHelper.sin(time * 0.25f) * 0.5f;
+				this.headDown(1.0f, 0.2f);
+				this.head.pivotZ -= 1.4f;
+				this.torso.pivotY += 0.4f + heave * 0.5f;
+				this.neck.pivotY += 0.6f + heave * 0.6f;
+				this.rightFrontLeg.roll = 0.15f;
+				this.leftFrontLeg.roll = -0.15f;
+				this.tail.pitch = 1.1f;
+			}
+			case PROWLING -> {
+				this.headDown(0.9f, 0.3f);
+				this.torso.pivotY += 1.0f;
+				this.torso.pitch += 0.06f;
+				this.tail.pitch = HALF_PI + 0.1f;
+			}
 			default -> {
 			}
 		}
+		if (wolf instanceof AlphaWolfEntity alpha) {
+			// Feeding: it rears back and swells for a moment with each wolf.
+			float fed = PackWolfRenderer.fedPulse(alpha, this.tickDelta);
+			if (fed > 0.0f) {
+				this.head.pitch -= 0.7f * fed;
+				this.head.pivotY -= 1.2f * fed;
+				this.neck.pitch -= 0.35f * fed;
+				this.torso.pitch -= 0.15f * fed;
+				this.rightFrontLeg.pivotY -= 2.0f * fed;
+				this.leftFrontLeg.pivotY -= 2.0f * fed;
+				this.neck.xScale = this.neck.yScale = this.neck.zScale = 1.0f + 0.15f * fed;
+			}
+		}
+		// Coming in to attack: the mane bristles, and the tail lashes until it settles into its tell.
+		boolean windup = action == WolfAction.CROUCH || action == WolfAction.LOW_CROUCH || action == WolfAction.RIP_WINDUP
+				|| action == WolfAction.REARING || action == WolfAction.POUNCE_WINDUP || action == WolfAction.CHARGE_WINDUP;
+		if (wolf.hasIntent() || windup) {
+			this.neck.xScale = 1.14f;
+			this.neck.yScale = 1.12f;
+			this.neck.zScale = 1.1f;
+			if (!windup && (action == WolfAction.NONE || action == WolfAction.STALKING)) {
+				this.tail.yaw = MathHelper.sin(time * 0.9f) * 0.35f;
+				this.headDown(0.4f, 0.2f);
+			}
+		}
+	}
+
+	/** Kneeling before its Alpha: front legs folded under, chest down, head bowed, tail low. */
+	private void kneel(float t) {
+		this.torso.pivotY += 2.6f * t;
+		this.torso.pitch += 0.35f * t;
+		this.neck.pivotY += 4.0f * t;
+		this.neck.pitch += 0.35f * t;
+		this.head.pivotY += 4.6f * t;
+		this.head.pivotZ -= 0.4f * t;
+		this.head.pitch = MathHelper.lerp(t, this.head.pitch, 0.7f);
+		this.rightFrontLeg.pivotY += 3.5f * t;
+		this.leftFrontLeg.pivotY += 3.5f * t;
+		this.rightFrontLeg.pitch = -HALF_PI * t;
+		this.leftFrontLeg.pitch = -HALF_PI * t;
+		this.tail.pitch = MathHelper.lerp(t, this.tail.pitch, 0.4f);
+	}
+
+	/** Held at the Alpha's jaws and drained ({@code drain} 0 to 1): rigid and shaking, head thrown back, sagging and splaying as it empties. */
+	private void siphoned(float drain, float time) {
+		float shake = MathHelper.sin(time * 3.1f) * (0.08f + 0.18f * drain);
+		this.torso.pivotX += shake;
+		this.neck.pivotX += shake;
+		this.head.pivotX += shake * 1.2f;
+		this.head.pitch = -0.75f + 0.3f * drain;
+		this.head.pivotY -= 1.0f - 2.0f * drain;
+		this.neck.pitch -= 0.25f * (1.0f - drain);
+		float sag = 2.4f * drain;
+		this.torso.pivotY += sag;
+		this.neck.pivotY += sag;
+		this.head.pivotY += sag;
+		this.rightFrontLeg.pitch = -0.4f;
+		this.leftFrontLeg.pitch = -0.4f;
+		this.rightHindLeg.pitch = 0.3f;
+		this.leftHindLeg.pitch = 0.3f;
+		this.rightFrontLeg.roll = 0.3f * drain;
+		this.leftFrontLeg.roll = -0.3f * drain;
+		this.rightHindLeg.roll = 0.25f * drain;
+		this.leftHindLeg.roll = -0.25f * drain;
+		this.tail.pitch = MathHelper.lerp(drain, 1.5f, 0.25f);
+	}
+
+	/** The Maul: up on its hind legs, forepaws high and spread, head back. */
+	private void rear(float p) {
+		float up = ease(p / 10.0f);
+		this.torso.pitch -= 0.6f * up;
+		this.torso.pivotY -= 1.0f * up;
+		this.neck.pitch -= 0.65f * up;
+		this.neck.pivotY -= 3.5f * up;
+		this.neck.pivotZ += 1.0f * up;
+		this.head.pivotY -= 5.2f * up;
+		this.head.pivotZ += 1.8f * up;
+		this.head.pitch = MathHelper.lerp(up, this.head.pitch, -0.35f);
+		this.rightFrontLeg.pivotY -= 5.5f * up;
+		this.leftFrontLeg.pivotY -= 5.5f * up;
+		this.rightFrontLeg.pivotZ += 1.2f * up;
+		this.leftFrontLeg.pivotZ += 1.2f * up;
+		this.rightFrontLeg.pitch = -1.35f * up;
+		this.leftFrontLeg.pitch = -1.25f * up;
+		this.rightFrontLeg.roll = 0.25f * up;
+		this.leftFrontLeg.roll = -0.25f * up;
+		this.rightHindLeg.pitch = -0.25f * up;
+		this.leftHindLeg.pitch = -0.25f * up;
+		this.tail.pitch = 1.2f;
 	}
 
 	/**
@@ -298,6 +447,39 @@ public class PackWolfModel extends WolfEntityModel<PackWolfEntity> {
 		this.rightFrontLeg.pitch = -0.12f * up;
 		this.leftFrontLeg.pitch = -0.12f * up;
 		this.tail.pitch = 1.75f;
+	}
+
+	/** Down and hurt: everything slack, slow ragged breaths (lying on its side comes from the renderer). */
+	private void downed(float time) {
+		float breathe = MathHelper.sin(time * 0.12f) * 0.35f + MathHelper.sin(time * 0.31f) * 0.1f;
+		this.torso.pivotY += breathe * 0.5f;
+		this.neck.pivotY += breathe * 0.4f;
+		this.head.pitch = 0.35f;
+		this.head.pivotY += 0.6f;
+		this.realHead.roll = 0.0f;
+		this.rightFrontLeg.pitch = -0.35f;
+		this.leftFrontLeg.pitch = 0.2f;
+		this.rightHindLeg.pitch = 0.45f;
+		this.leftHindLeg.pitch = -0.15f;
+		this.tail.pitch = 0.45f;
+	}
+
+	/** Hanging on: braced back on dug-in legs, head low and shaking its prey. */
+	private void latched(float time) {
+		float shake = MathHelper.sin(time * 1.7f);
+		this.torso.pitch -= 0.12f;
+		this.torso.pivotY += 0.8f;
+		this.neck.pivotY += 1.0f;
+		this.head.pivotY += 1.6f;
+		this.head.pivotZ -= 0.6f;
+		this.head.pitch = 0.3f;
+		this.head.yaw += shake * 0.3f;
+		this.realHead.roll = shake * 0.2f;
+		this.rightFrontLeg.pitch = -0.7f;
+		this.leftFrontLeg.pitch = -0.6f;
+		this.rightHindLeg.pitch = 0.6f;
+		this.leftHindLeg.pitch = 0.7f;
+		this.tail.pitch = 1.3f;
 	}
 
 	/** A quick out-and-back over 4 ticks from {@code p} = 0. */

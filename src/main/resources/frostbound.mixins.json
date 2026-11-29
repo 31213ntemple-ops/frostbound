@@ -42,6 +42,7 @@
 		"vessels.PlayerEntityMixin"
 	],
 	"client": [
+		"alpha.client.BossBarHudMixin",
 		"campfire.client.VideoOptionsScreenMixin",
 		"habanero.client.CookingPotScreenMixin",
 		"habanero.client.HandledScreenAccessor",

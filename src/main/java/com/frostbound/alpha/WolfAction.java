@@ -9,6 +9,15 @@ package com.frostbound.alpha;
  *   Pounce (Alpha)      POUNCE_WINDUP ───▶ LEAPING ──▶ RECOVERING
  *   Charge (Bloodied)   CHARGE_WINDUP ───▶ CHARGING ─▶ STUNNED (if it hits a wall) / RECOVERING
  *   Pincer (Alpha)      COMMANDING (two wolves: CROUCH ─▶ LEAPING ─▶ RECOVERING)
+ *   Close the Ring      COMMANDING (every wolf round you: CROUCH ─▶ LEAPING ─▶ RECOVERING)
+ *   Hamstring           LOW_CROUCH ─────▶ LEAPING ──▶ LATCHED (holds on) ─▶ (lets go)
+ *   Rebuff (Alpha)      CROUCH ──────────▶ (swat)
+ *   Phase 1             DOWNED (a pack wolf brought down: lying on its side until phase 2)
+ *   Shield Rip          RIP_WINDUP (head twisted, jaw wide) ─▶ LEAPING ──▶ (tears the shield away)
+ *   Maul (Alpha)        REARING (up on its hind legs, frost on its paws) ─▶ (slam) ─▶ RECOVERING
+ *   Prowl (Alpha)       PROWLING (running the ring, low) ─▶ POUNCE_WINDUP ─▶ LEAPING ─▶ RECOVERING
+ *   The Siphon          pack: KNEELING ─▶ CALLED (walking in) ─▶ KNEELING ─▶ SIPHONED (drained, crumbles)
+ *                       Alpha: SIPHONING (jaws open, drawing them in)
  *   Call of the Pack    HOWLING (the pack joins in: CHORUS)
  *   Bloodied            ROARING
  *   The den             SLEEPING ─▶ WAKING
@@ -32,7 +41,17 @@ public enum WolfAction {
 	CHORUS,
 	ROARING,
 	STALKING,
-	COMMANDING;
+	COMMANDING,
+	DOWNED,
+	LOW_CROUCH,
+	LATCHED,
+	RIP_WINDUP,
+	REARING,
+	PROWLING,
+	KNEELING,
+	CALLED,
+	SIPHONED,
+	SIPHONING;
 
 	private static final WolfAction[] VALUES = values();
 

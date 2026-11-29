@@ -45,8 +45,8 @@ import java.util.List;
  */
 public final class AlphaGoals {
 	/** Ground marker colours: the Pounce's landing ring (red) and the Charge's path (pale frost). */
-	private static final DustParticleEffect POUNCE_MARK = new DustParticleEffect(new Vector3f(0.85f, 0.1f, 0.08f), 1.1f);
-	private static final DustParticleEffect POUNCE_LOCKED = new DustParticleEffect(new Vector3f(1.0f, 0.25f, 0.15f), 1.5f);
+	static final DustParticleEffect POUNCE_MARK = new DustParticleEffect(new Vector3f(0.85f, 0.1f, 0.08f), 1.1f);
+	static final DustParticleEffect POUNCE_LOCKED = new DustParticleEffect(new Vector3f(1.0f, 0.25f, 0.15f), 1.5f);
 	private static final DustParticleEffect CHARGE_PATH = new DustParticleEffect(new Vector3f(0.82f, 0.9f, 1.0f), 1.3f);
 
 	private AlphaGoals() {}
@@ -54,12 +54,12 @@ public final class AlphaGoals {
 	/** Common checks for starting a big move. */
 	private static boolean ready(AlphaWolfEntity alpha) {
 		LivingEntity target = alpha.getTarget();
-		return target != null && alpha.moveCooldown <= 0 && alpha.isOnGround() && !alpha.isScattering() && !alpha.isCalling()
+		return target != null && alpha.phase() >= 2 && alpha.duelOn() && alpha.moveCooldown <= 0 && alpha.isOnGround() && !alpha.isScattering() && !alpha.isCalling()
 				&& !alpha.pendingRoar && !alpha.getAction().isResting() && !alpha.isPerformingMove()
 				&& PackGoals.isValidTarget(alpha, target);
 	}
 
-	private static double horizontalDistance(LivingEntity a, Vec3d b) {
+	static double horizontalDistance(LivingEntity a, Vec3d b) {
 		double dx = a.getX() - b.x;
 		double dz = a.getZ() - b.z;
 		return Math.sqrt(dx * dx + dz * dz);
@@ -73,7 +73,7 @@ public final class AlphaGoals {
 	}
 
 	/** A ring of {@code particle} on the ground around {@code center}. */
-	private static void ring(ServerWorld world, ParticleEffect particle, Vec3d center, double radius, int points, double phase) {
+	static void ring(ServerWorld world, ParticleEffect particle, Vec3d center, double radius, int points, double phase) {
 		for (int i = 0; i < points; i++) {
 			double a = phase + i * Math.PI * 2.0 / points;
 			world.spawnParticles(particle, center.x + Math.cos(a) * radius, center.y + 0.15, center.z + Math.sin(a) * radius, 1, 0.0, 0.0, 0.0, 0.0);
@@ -85,6 +85,17 @@ public final class AlphaGoals {
 		Box box = new Box(center.x - radius, center.y - 1.0, center.z - radius, center.x + radius, center.y + 2.5, center.z + radius);
 		return alpha.getWorld().getEntitiesByClass(LivingEntity.class, box, e -> e != alpha && e.isAlive() && !(e instanceof PackWolfEntity)
 				&& !e.isSpectator() && horizontalDistance(e, center) <= radius);
+	}
+
+	/** {@link #victims}, plus its target if that's in range (a mock player in tests isn't in the world's entity lists). */
+	static List<LivingEntity> victimsWithTarget(AlphaWolfEntity alpha, Vec3d center, double radius) {
+		List<LivingEntity> victims = new java.util.ArrayList<>(victims(alpha, center, radius));
+		LivingEntity target = alpha.getTarget();
+		if (target != null && target.isAlive() && !victims.contains(target) && horizontalDistance(target, center) <= radius
+				&& target.getY() > center.y - 1.0 && target.getY() < center.y + 2.5) {
+			victims.add(target);
+		}
+		return victims;
 	}
 
 	private static void tellBarPlayers(AlphaWolfEntity alpha, String key) {
@@ -101,9 +112,14 @@ public final class AlphaGoals {
 	 * Pounce, for closing a gap of 4.5–13 blocks: the Alpha crouches low with its rear up and a red ring
 	 * marks where it will land. For most of the windup the ring follows the target; for the last
 	 * {@link #LOCK_TICKS} it stops (brighter, with a snarl), and stepping out of it dodges the slam.
+	 *
+	 * In phase 2 it can also: <b>chain</b> (land and go again at once, a shorter tell; the last one leaves
+	 * it winded for longer), <b>Prowl</b> first (run the inside of the ring round behind you, low and fast,
+	 * then pounce from there) and <b>reach</b> (anyone standing up on something, any height, gets leapt at
+	 * from wherever it is).
 	 */
 	public static final class PounceGoal extends Goal {
-		private enum Phase { WINDUP, AIR, RECOVER, DONE }
+		private enum Phase { PROWL, WINDUP, AIR, RECOVER, DONE }
 
 		public static final double MIN_RANGE = 4.5;
 		public static final double MAX_RANGE = 13.0;
@@ -116,6 +132,14 @@ public final class AlphaGoals {
 		private Vec3d start = Vec3d.ZERO;
 		private int airTicks;
 		private double height;
+		/** This windup's length, chained Pounces left, whether one has chained, and how long this recovery lasts. */
+		private int windupTicks;
+		private int chainsLeft;
+		private boolean chained;
+		private int recoverTicks;
+		/** Reaching up at prey on a perch; how far round the ring it has prowled. */
+		private boolean reach;
+		private double prowlAngle;
 
 		public PounceGoal(AlphaWolfEntity alpha) {
 			this.alpha = alpha;
@@ -129,11 +153,20 @@ public final class AlphaGoals {
 			}
 			LivingEntity target = this.alpha.getTarget();
 			double distance = this.alpha.distanceTo(target);
+			if (elevated(this.alpha, target)) {
+				return true; // up on something: nowhere is out of reach
+			}
 			// When the pick is a Charge and one is possible, leave it to the Charge.
 			if (this.alpha.nextMoveIsCharge && ChargeGoal.possible(this.alpha, target)) {
 				return false;
 			}
 			return distance >= MIN_RANGE && distance <= MAX_RANGE && Math.abs(target.getY() - this.alpha.getY()) < 4.0;
+		}
+
+		/** Phase 2 on: prey standing well above the Alpha, within a Pounce across. */
+		static boolean elevated(AlphaWolfEntity alpha, LivingEntity target) {
+			return alpha.phase() >= 2 && target.getY() - alpha.getY() > 1.5
+					&& PackTactics.horizontalSquaredDistance(alpha.getPos(), target.getPos()) <= MAX_RANGE * MAX_RANGE;
 		}
 
 		@Override
@@ -153,20 +186,80 @@ public final class AlphaGoals {
 
 		@Override
 		public void start() {
+			FrostboundConfig.AlphaWolfOptions config = FrostboundConfig.get().alphaWolf;
+			LivingEntity target = this.alpha.getTarget();
+			this.reach = elevated(this.alpha, target);
+			this.chained = false;
+			boolean duel = this.alpha.phase() >= 2;
+			double chance = this.alpha.isBloodied() ? config.phaseTwo.bloodiedPounceChainChance : config.phaseTwo.pounceChainChance;
+			this.chainsLeft = duel && !this.reach && this.alpha.getRandom().nextFloat() < chance ? 1 : 0;
+			if (duel && !this.reach && this.alpha.ringCenter() != null && this.alpha.prowlCooldown <= 0 && this.alpha.getRandom().nextFloat() < 0.6f) {
+				this.phase = Phase.PROWL;
+				this.ticks = 0;
+				Vec3d from = this.alpha.getPos().subtract(this.alpha.ringCenter());
+				this.prowlAngle = Math.atan2(from.z, from.x);
+				this.alpha.setAction(WolfAction.PROWLING);
+				this.alpha.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.8f, 0.7f);
+				this.alpha.prowlCooldown = AlphaWolfEntity.ticks(config.phaseTwo.prowlCooldownSeconds);
+				return;
+			}
+			this.windUp(duel ? config.phaseTwo.pounceWindupTicks : config.pounce.windupTicks);
+		}
+
+		private void windUp(int ticks) {
 			this.phase = Phase.WINDUP;
 			this.ticks = 0;
-			this.landing = this.alpha.getTarget().getPos();
+			this.windupTicks = ticks;
+			this.landing = this.alpha.getTarget() != null ? this.alpha.getTarget().getPos() : this.alpha.getPos();
 			this.alpha.getNavigation().stop();
 			this.alpha.setAction(WolfAction.POUNCE_WINDUP);
-			this.alpha.playSound(SoundEvents.ENTITY_WOLF_GROWL, 2.0f, 0.5f);
+			this.alpha.playSound(SoundEvents.ENTITY_WOLF_GROWL, 2.0f, this.chained ? 0.65f : 0.5f);
+		}
+
+		/**
+		 * The Prowl: round the inside of the ring, low and fast, towards the side behind its prey (where the
+		 * prey isn't looking), then the Pounce from there.
+		 */
+		private void prowl(ServerWorld world) {
+			FrostboundConfig.PhaseTwo config = FrostboundConfig.get().alphaWolf.phaseTwo;
+			LivingEntity target = this.alpha.getTarget();
+			Vec3d center = this.alpha.ringCenter();
+			if (target == null || center == null || !target.isAlive()) {
+				this.phase = Phase.DONE;
+				return;
+			}
+			Vec3d behind = target.getPos().subtract(Vec3d.fromPolar(0.0f, target.getHeadYaw()).multiply(6.0)).subtract(center);
+			double want = Math.atan2(behind.z, behind.x);
+			double gap = MathHelper.wrapDegrees((want - this.prowlAngle) * MathHelper.DEGREES_PER_RADIAN) * MathHelper.RADIANS_PER_DEGREE;
+			if (Math.abs(gap) < 0.35 || this.ticks >= config.prowlTicks) {
+				this.windUp(config.prowlWindupTicks);
+				return;
+			}
+			this.prowlAngle += Math.signum(gap) * 0.07;
+			double r = this.alpha.ringRadius() - 2.5;
+			Vec3d point = center.add(Math.cos(this.prowlAngle) * r, 0.0, Math.sin(this.prowlAngle) * r);
+			if (this.ticks % 3 == 0 || this.alpha.getNavigation().isIdle()) {
+				this.alpha.getNavigation().startMovingTo(point.x, point.y, point.z, 1.7);
+			}
+			if (this.ticks % 2 == 0) {
+				BlockState ground = world.getBlockState(this.alpha.getSteppingPos());
+				if (!ground.isAir()) {
+					world.spawnParticles(new BlockStateParticleEffect(ParticleTypes.BLOCK, ground), this.alpha.getX(), this.alpha.getY() + 0.1,
+							this.alpha.getZ(), 4, 0.3, 0.05, 0.3, 0.1);
+				}
+			}
+			if (this.ticks % 12 == 0) {
+				this.alpha.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.2f, 0.8f);
+			}
 		}
 
 		@Override
 		public void stop() {
 			WolfAction action = this.alpha.getAction();
-			if (action == WolfAction.POUNCE_WINDUP || action == WolfAction.LEAPING || action == WolfAction.RECOVERING) {
+			if (action == WolfAction.POUNCE_WINDUP || action == WolfAction.LEAPING || action == WolfAction.RECOVERING || action == WolfAction.PROWLING) {
 				this.alpha.setAction(WolfAction.NONE);
 			}
+			this.alpha.getNavigation().stop();
 			this.alpha.fallDistance = 0.0f;
 			this.alpha.setMoveCooldown(this.alpha.moveInterval());
 			this.phase = Phase.DONE;
@@ -180,9 +273,10 @@ public final class AlphaGoals {
 			}
 			FrostboundConfig.Pounce config = FrostboundConfig.get().alphaWolf.pounce;
 			switch (this.phase) {
+				case PROWL -> this.prowl(world);
 				case WINDUP -> {
 					this.alpha.getNavigation().stop();
-					int lockAt = Math.max(1, config.windupTicks - LOCK_TICKS);
+					int lockAt = Math.max(1, this.windupTicks - Math.min(LOCK_TICKS, this.windupTicks / 2));
 					LivingEntity target = this.alpha.getTarget();
 					if (this.ticks < lockAt && target != null && target.isAlive()) {
 						this.landing = target.getPos();
@@ -199,7 +293,7 @@ public final class AlphaGoals {
 							ring(world, POUNCE_MARK, this.landing, config.radius * 0.5, 9, -this.ticks * 0.1);
 						}
 					}
-					if (this.ticks >= config.windupTicks) {
+					if (this.ticks >= this.windupTicks) {
 						this.leap();
 					}
 				}
@@ -215,7 +309,7 @@ public final class AlphaGoals {
 						world.spawnParticles(ParticleTypes.SNOWFLAKE, this.alpha.getX(), this.alpha.getBodyY(0.5), this.alpha.getZ(), 2, 0.3, 0.2, 0.3, 0.0);
 					}
 					boolean blocked = this.alpha.horizontalCollision && this.ticks > 3;
-					if (t >= 1.0 || blocked || (this.alpha.isOnGround() && this.ticks > this.airTicks / 2)) {
+					if (this.ticks > this.airTicks || blocked || (this.alpha.isOnGround() && this.ticks > this.airTicks / 2)) {
 						this.slam(world, config);
 					}
 				}
@@ -224,8 +318,17 @@ public final class AlphaGoals {
 					if (this.ticks % 10 == 1) {
 						this.alpha.playSound(SoundEvents.ENTITY_WOLF_PANT, 1.0f, 0.6f);
 					}
-					if (this.ticks >= config.recoverTicks) {
-						this.phase = Phase.DONE;
+					if (this.ticks >= this.recoverTicks) {
+						LivingEntity target = this.alpha.getTarget();
+						if (this.chainsLeft > 0 && target != null && PackGoals.isValidTarget(this.alpha, target) && this.alpha.duelOn()
+								&& this.alpha.distanceTo(target) <= MAX_RANGE) {
+							// Straight into another.
+							this.chainsLeft--;
+							this.chained = true;
+							this.windUp(FrostboundConfig.get().alphaWolf.phaseTwo.chainWindupTicks);
+						} else {
+							this.phase = Phase.DONE;
+						}
 					}
 				}
 				case DONE -> {
@@ -239,7 +342,7 @@ public final class AlphaGoals {
 			this.start = this.alpha.getPos();
 			double distance = horizontalDistance(this.alpha, this.landing);
 			this.airTicks = MathHelper.clamp((int) Math.round(distance * 1.2), 10, 18);
-			this.height = 1.6 + distance * 0.12;
+			this.height = Math.max(1.6 + distance * 0.12, this.landing.y - this.start.y + 1.8);
 			this.alpha.setAction(WolfAction.LEAPING);
 			this.alpha.playSound(SoundEvents.ENTITY_GOAT_LONG_JUMP, 2.0f, 0.7f);
 			this.alpha.playSound(SoundEvents.ENTITY_WOLF_GROWL, 2.0f, 0.55f);
@@ -248,13 +351,17 @@ public final class AlphaGoals {
 		private void slam(ServerWorld world, FrostboundConfig.Pounce config) {
 			this.phase = Phase.RECOVER;
 			this.ticks = 0;
+			// Going again: barely a pause. Done: winded (longer after a chain).
+			FrostboundConfig.PhaseTwo duel = FrostboundConfig.get().alphaWolf.phaseTwo;
+			this.recoverTicks = this.chainsLeft > 0 ? 6 : this.chained ? duel.chainRecoverTicks
+					: this.alpha.phase() >= 2 ? duel.pounceRecoverTicks : config.recoverTicks;
 			this.alpha.setVelocity(Vec3d.ZERO);
 			this.alpha.velocityDirty = true;
 			this.alpha.fallDistance = 0.0f;
 			this.alpha.setAction(WolfAction.RECOVERING);
 			Vec3d center = this.alpha.getPos();
-			for (LivingEntity victim : victims(this.alpha, center, config.radius)) {
-				if (victim.damage(world.getDamageSources().mobAttack(this.alpha), (float) config.damage)) {
+			for (LivingEntity victim : victimsWithTarget(this.alpha, center, config.radius)) {
+				if (victim.damage(world.getDamageSources().mobAttack(this.alpha), (float) config.damage * this.alpha.hitMultiplier())) {
 					victim.takeKnockback(0.9, center.x - victim.getX(), center.z - victim.getZ());
 				}
 			}
@@ -302,7 +409,7 @@ public final class AlphaGoals {
 		/** Bloodied, 6 to (maxDistance − 2) blocks away, about level, and in sight. */
 		public static boolean possible(AlphaWolfEntity alpha, LivingEntity target) {
 			double distance = alpha.distanceTo(target);
-			return alpha.isBloodied() && distance >= MIN_RANGE && distance <= FrostboundConfig.get().alphaWolf.charge.maxDistance - 2.0
+			return (alpha.isBloodied() || alpha.phase() >= 2) && distance >= MIN_RANGE && distance <= FrostboundConfig.get().alphaWolf.charge.maxDistance - 2.0
 					&& Math.abs(target.getY() - alpha.getY()) < 2.0 && alpha.canSee(target);
 		}
 
@@ -456,7 +563,7 @@ public final class AlphaGoals {
 				return;
 			}
 			for (LivingEntity victim : victims(this.alpha, this.alpha.getPos(), this.alpha.getWidth() * 0.5 + 0.9)) {
-				if (victim.damage(world.getDamageSources().mobAttack(this.alpha), (float) config.damage)) {
+				if (victim.damage(world.getDamageSources().mobAttack(this.alpha), (float) config.damage * this.alpha.hitMultiplier())) {
 					victim.takeKnockback(1.6, -this.direction.x, -this.direction.z);
 					victim.addVelocity(0.0, 0.3, 0.0);
 					victim.velocityModified = true;
@@ -547,7 +654,7 @@ public final class AlphaGoals {
 		@Override
 		public boolean canStart() {
 			LivingEntity target = this.alpha.getTarget();
-			if (target == null || this.alpha.pincerCooldown > 0 || !this.alpha.isOnGround() || this.alpha.isScattering() || this.alpha.isCalling()
+			if (target == null || this.alpha.phase() >= 2 || this.alpha.pincerCooldown > 0 || !this.alpha.isOnGround() || this.alpha.isScattering() || this.alpha.isCalling()
 					|| this.alpha.pendingRoar || this.alpha.getAction().isResting() || this.alpha.isPerformingMove()
 					|| !PackGoals.isValidTarget(this.alpha, target)) {
 				return false;
@@ -620,7 +727,7 @@ public final class AlphaGoals {
 				for (int i = 0; i < 2; i++) {
 					PackWolfEntity wolf = pincer.wolves[i];
 					int leapAt = AlphaWolfEntity.Pincer.leapAt(i);
-					if (!wolf.isAlive() || ticks >= leapAt) {
+					if (!wolf.isAlive() || wolf.isDowned() || ticks >= leapAt) {
 						continue;
 					}
 					anyLeft = true;
@@ -646,7 +753,8 @@ public final class AlphaGoals {
 					this.phase = Phase.DONE; // nothing left to send them at: called off
 				}
 			} else if (this.phase == Phase.WATCH) {
-				boolean finished = (pincer.done[0] || !pincer.wolves[0].isAlive()) && (pincer.done[1] || !pincer.wolves[1].isAlive());
+				boolean finished = (pincer.done[0] || !pincer.wolves[0].isAlive() || pincer.wolves[0].isDowned())
+						&& (pincer.done[1] || !pincer.wolves[1].isAlive() || pincer.wolves[1].isDowned());
 				if (finished || ticks > AlphaWolfEntity.Pincer.leapAt(1) + 50) {
 					this.phase = Phase.DONE;
 				}
@@ -662,6 +770,300 @@ public final class AlphaGoals {
 			for (int i = 0; i < points; i++) {
 				double t = (i + crawl) / points;
 				world.spawnParticles(particle, from.x + along.x * t, MathHelper.lerp(t, from.y, to.y) + 0.15, from.z + along.z * t, 1, 0.0, 0.0, 0.0, 0.0);
+			}
+		}
+	}
+
+	/**
+	 * Close the Ring, phase 1, with three or more wolves round its prey. The Alpha stands tall and barks
+	 * three times (COMMANDING) and every wolf round the prey drops into a crouch. A pale ring on the ground
+	 * closes in on the prey from where the wolves are, following it; {@code ringLockTicks} before they go it
+	 * stops, and turns into a red ring the size of the landing ({@code ringRadius}). At {@code ringWindupTicks}
+	 * they all leap at once and land together: anyone still inside the red ring takes {@code ringDamage}
+	 * once. Then they stand winded side by side ({@code ringRecoverTicks}): the opening for dodging it.
+	 * The wolves' side is {@link PackGoals.RingRushGoal}.
+	 */
+	public static final class CloseTheRingGoal extends Goal {
+		private enum Phase { COMMAND, WATCH, DONE }
+
+		private final AlphaWolfEntity alpha;
+		private Phase phase = Phase.DONE;
+		private List<PackWolfEntity> wolves;
+
+		public CloseTheRingGoal(AlphaWolfEntity alpha) {
+			this.alpha = alpha;
+			this.setControls(EnumSet.of(Control.MOVE, Control.LOOK, Control.JUMP));
+		}
+
+		@Override
+		public boolean canStart() {
+			LivingEntity target = this.alpha.getTarget();
+			if (target == null || this.alpha.phase() != 1 || this.alpha.ringCooldown > 0 || !this.alpha.isOnGround() || this.alpha.isScattering()
+					|| this.alpha.isCalling() || this.alpha.getAction().isResting() || this.alpha.isPerformingMove()
+					|| !PackGoals.isValidTarget(this.alpha, target)) {
+				return false;
+			}
+			this.wolves = this.alpha.ringWolves(target);
+			return this.wolves != null;
+		}
+
+		@Override
+		public boolean shouldContinue() {
+			return this.phase != Phase.DONE && this.alpha.isAlive() && this.alpha.rush() != null;
+		}
+
+		@Override
+		public boolean canStop() {
+			return false;
+		}
+
+		@Override
+		public boolean shouldRunEveryTick() {
+			return true;
+		}
+
+		@Override
+		public void start() {
+			this.phase = Phase.COMMAND;
+			this.alpha.beginRush(this.alpha.getTarget(), this.wolves);
+			this.alpha.getNavigation().stop();
+			this.alpha.setAction(WolfAction.COMMANDING);
+			this.bark(0.5f);
+		}
+
+		@Override
+		public void stop() {
+			if (this.alpha.getAction() == WolfAction.COMMANDING) {
+				this.alpha.setAction(WolfAction.NONE);
+			}
+			this.alpha.endRush();
+			this.phase = Phase.DONE;
+			this.wolves = null;
+		}
+
+		private void bark(float pitch) {
+			this.alpha.playSound(SoundEvents.ENTITY_WOLF_AMBIENT, 2.5f, pitch);
+			this.alpha.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.2f, 0.45f);
+		}
+
+		@Override
+		public void tick() {
+			AlphaWolfEntity.RingRush rush = this.alpha.rush();
+			if (rush == null || !(this.alpha.getWorld() instanceof ServerWorld world)) {
+				this.phase = Phase.DONE;
+				return;
+			}
+			rush.ticks++;
+			int ticks = rush.ticks();
+			FrostboundConfig.PhaseOne config = FrostboundConfig.get().alphaWolf.phaseOne;
+			LivingEntity prey = rush.prey;
+			this.alpha.getNavigation().stop();
+			if (prey.isAlive()) {
+				face(this.alpha, prey.getPos());
+			}
+			boolean preyGone = !PackGoals.isValidTarget(this.alpha, prey);
+			int lockAt = config.ringWindupTicks - config.ringLockTicks;
+			int landAt = config.ringWindupTicks + AlphaWolfEntity.RingRush.AIR_TICKS;
+			if (this.phase == Phase.COMMAND) {
+				if (ticks == 5) {
+					this.bark(0.55f);
+				} else if (ticks == 10) {
+					this.bark(0.6f);
+				}
+				if (ticks < lockAt && !preyGone) {
+					rush.center = prey.getPos();
+				} else if (ticks == lockAt) {
+					// The ring stops: get out now.
+					for (PackWolfEntity wolf : rush.wolves) {
+						wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.2f, 1.25f);
+					}
+					ring(world, ParticleTypes.CRIT, rush.center, config.ringRadius, 18, 0.0);
+				}
+				if (ticks % 2 == 0) {
+					if (ticks < lockAt) {
+						// Closing in from the wolves to the landing.
+						double t = (double) ticks / lockAt;
+						double r = MathHelper.lerp(t * t, rush.startRadius, config.ringRadius);
+						ring(world, PackGoals.PINCER_LINE, rush.center, r, Math.max(12, (int) (r * 6)), ticks * 0.05);
+					} else {
+						ring(world, POUNCE_LOCKED, rush.center, config.ringRadius, 20, ticks * 0.08);
+						ring(world, POUNCE_MARK, rush.center, config.ringRadius * 0.5, 9, -ticks * 0.1);
+					}
+				}
+				if (preyGone && ticks < config.ringWindupTicks) {
+					this.phase = Phase.DONE; // called off
+					return;
+				}
+				if (ticks >= config.ringWindupTicks) {
+					this.alpha.setAction(WolfAction.NONE);
+					world.playSound(null, rush.center.x, rush.center.y, rush.center.z, SoundEvents.ENTITY_GOAT_LONG_JUMP, SoundCategory.HOSTILE, 1.5f, 1.1f);
+					this.phase = Phase.WATCH;
+				}
+			} else if (this.phase == Phase.WATCH) {
+				if (ticks == landAt) {
+					this.land(world, rush, config);
+				}
+				if (ticks >= landAt + config.ringRecoverTicks) {
+					this.phase = Phase.DONE;
+				}
+			}
+		}
+
+		/** They land together: anyone still inside the ring is caught, once. */
+		private void land(ServerWorld world, AlphaWolfEntity.RingRush rush, FrostboundConfig.PhaseOne config) {
+			rush.landed = true;
+			Vec3d center = rush.center;
+			PackWolfEntity biter = rush.wolves.stream().filter(w -> w.isAlive() && !w.isDowned()).findFirst().orElse(null);
+			LivingEntity prey = rush.prey;
+			if (biter != null && prey.isAlive() && horizontalDistance(prey, center) <= config.ringRadius && Math.abs(prey.getY() - center.y) < 2.0
+					&& prey.damage(world.getDamageSources().mobAttack(biter), (float) config.ringDamage)) {
+				rush.hit = true;
+				prey.addVelocity(0.0, 0.3, 0.0);
+				prey.velocityModified = true;
+			}
+			BlockState ground = world.getBlockState(BlockPos.ofFloored(center).down());
+			if (!ground.isAir()) {
+				ring(world, new BlockStateParticleEffect(ParticleTypes.BLOCK, ground), center, config.ringRadius, 20, 0.0);
+			}
+			world.spawnParticles(ParticleTypes.SNOWFLAKE, center.x, center.y + 0.3, center.z, 30, config.ringRadius * 0.5, 0.2, config.ringRadius * 0.5, 0.06);
+			world.playSound(null, center.x, center.y, center.z, SoundEvents.ENTITY_WOLF_GROWL, SoundCategory.HOSTILE, 1.8f, 1.1f);
+			world.playSound(null, center.x, center.y, center.z, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, SoundCategory.HOSTILE, 1.2f, 0.8f);
+		}
+	}
+
+	/**
+	 * Rebuff, phase 1: crowd the Alpha (stay within {@code rebuffRange} for {@code rebuffAfterTicks}) and it
+	 * drops into a snarl ({@code rebuffWindupTicks}, CROUCH), then swats you away: damage and a hard shove
+	 * if you're still close. Never while it howls (that's when you're meant to be close).
+	 */
+	public static final class RebuffGoal extends Goal {
+		private final AlphaWolfEntity alpha;
+		private int ticks;
+
+		public RebuffGoal(AlphaWolfEntity alpha) {
+			this.alpha = alpha;
+			this.setControls(EnumSet.of(Control.MOVE, Control.LOOK, Control.JUMP));
+		}
+
+		@Override
+		public boolean canStart() {
+			FrostboundConfig.PhaseOne config = FrostboundConfig.get().alphaWolf.phaseOne;
+			LivingEntity target = this.alpha.getTarget();
+			return target != null && this.alpha.phase() == 1 && this.alpha.crowdedTicks >= config.rebuffAfterTicks && this.alpha.rebuffCooldown <= 0
+					&& !this.alpha.isCalling() && !this.alpha.isPerformingMove() && this.alpha.isOnGround() && PackGoals.isValidTarget(this.alpha, target);
+		}
+
+		@Override
+		public boolean shouldContinue() {
+			return this.ticks <= FrostboundConfig.get().alphaWolf.phaseOne.rebuffWindupTicks + 6 && this.alpha.isAlive();
+		}
+
+		@Override
+		public boolean canStop() {
+			return false;
+		}
+
+		@Override
+		public boolean shouldRunEveryTick() {
+			return true;
+		}
+
+		@Override
+		public void start() {
+			this.ticks = 0;
+			this.alpha.getNavigation().stop();
+			this.alpha.setAction(WolfAction.CROUCH);
+			this.alpha.playSound(SoundEvents.ENTITY_WOLF_GROWL, 2.2f, 0.45f);
+		}
+
+		@Override
+		public void stop() {
+			if (this.alpha.getAction() == WolfAction.CROUCH) {
+				this.alpha.setAction(WolfAction.NONE);
+			}
+			this.alpha.rebuffCooldown = FrostboundConfig.get().alphaWolf.phaseOne.rebuffCooldownTicks;
+			this.alpha.crowdedTicks = 0;
+		}
+
+		@Override
+		public void tick() {
+			this.ticks++;
+			FrostboundConfig.PhaseOne config = FrostboundConfig.get().alphaWolf.phaseOne;
+			LivingEntity target = this.alpha.getTarget();
+			this.alpha.getNavigation().stop();
+			if (target != null) {
+				face(this.alpha, target.getPos());
+			}
+			if (this.ticks == config.rebuffWindupTicks && this.alpha.getWorld() instanceof ServerWorld world) {
+				this.alpha.setAction(WolfAction.NONE);
+				this.alpha.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+				this.alpha.playSound(SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 1.5f, 0.6f);
+				world.spawnParticles(ParticleTypes.SNOWFLAKE, this.alpha.getX(), this.alpha.getBodyY(0.5), this.alpha.getZ(), 16, 0.6, 0.3, 0.6, 0.06);
+				double reach = config.rebuffRange + 0.75;
+				if (target != null && target.isAlive() && this.alpha.squaredDistanceTo(target) <= reach * reach) {
+					target.damage(world.getDamageSources().mobAttack(this.alpha), (float) config.rebuffDamage);
+					target.takeKnockback(config.rebuffKnockback, this.alpha.getX() - target.getX(), this.alpha.getZ() - target.getZ());
+					target.addVelocity(0.0, 0.3, 0.0);
+					target.velocityModified = true;
+				}
+			}
+		}
+	}
+
+	/**
+	 * Phase 1: the Alpha keeps to its post (its bed on the dais, or where the fight started), facing its
+	 * prey and leaving the biting to the pack. It still howls, orders and rebuffs from there.
+	 */
+	public static final class HoldPostGoal extends Goal {
+		private final AlphaWolfEntity alpha;
+
+		public HoldPostGoal(AlphaWolfEntity alpha) {
+			this.alpha = alpha;
+			this.setControls(EnumSet.of(Control.MOVE, Control.LOOK));
+		}
+
+		@Override
+		public boolean canStart() {
+			if (!this.alpha.isFighting() || this.alpha.isScattering()) {
+				return false;
+			}
+			// Phase 1: always. Phase 2: while its target is outside the ring (it waits in the middle, healing).
+			return (this.alpha.phase() == 1 && this.alpha.post() != null)
+					|| (this.alpha.phase() == 2 && this.alpha.ringCenter() != null && !this.alpha.inIntermission() && !this.alpha.duelOn());
+		}
+
+		@Override
+		public boolean shouldContinue() {
+			return this.canStart();
+		}
+
+		@Override
+		public boolean shouldRunEveryTick() {
+			return true;
+		}
+
+		@Override
+		public void stop() {
+			this.alpha.getNavigation().stop();
+		}
+
+		@Override
+		public void tick() {
+			BlockPos post = this.alpha.holdPoint();
+			LivingEntity target = this.alpha.getTarget();
+			if (post == null || target == null) {
+				return;
+			}
+			double away = this.alpha.squaredDistanceTo(Vec3d.ofBottomCenter(post));
+			if (away > 1.5 * 1.5) {
+				if (this.alpha.age % 10 == 0 || this.alpha.getNavigation().isIdle()) {
+					this.alpha.getNavigation().startMovingTo(post.getX() + 0.5, post.getY(), post.getZ() + 0.5, 1.0);
+				}
+			} else {
+				this.alpha.getNavigation().stop();
+				this.alpha.getLookControl().lookAt(target, 20.0f, 20.0f);
+				float yaw = (float) (MathHelper.atan2(target.getZ() - this.alpha.getZ(), target.getX() - this.alpha.getX()) * MathHelper.DEGREES_PER_RADIAN) - 90.0f;
+				this.alpha.setBodyYaw(MathHelper.stepUnwrappedAngleTowards(this.alpha.bodyYaw, yaw, 8.0f));
 			}
 		}
 	}

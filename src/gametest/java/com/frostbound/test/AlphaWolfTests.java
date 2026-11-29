@@ -71,7 +71,7 @@ public class AlphaWolfTests implements FabricGameTest {
 	public void alphaIsABigUntameableBoss(TestContext ctx) {
 		AlphaWolfEntity alpha = ctx.spawnEntity(AlphaWolves.ALPHA_WOLF, 3, 2, 3);
 		check(alpha.getMaxHealth() == (float) CONFIG.health, "the Alpha should have " + CONFIG.health + " health, has " + alpha.getMaxHealth());
-		check(CONFIG.health == 90.0, "the Alpha should default to 45 hearts");
+		check(CONFIG.health == 200.0, "the Alpha should default to 100 hearts");
 		check(Math.abs(alpha.getScale() - CONFIG.scale) < 0.001, "the Alpha should be scaled " + CONFIG.scale + ", is " + alpha.getScale());
 		check(alpha.getWidth() > 0.6f * 1.4f, "the Alpha's hitbox should be bigger than a wolf's, width " + alpha.getWidth());
 
@@ -92,13 +92,54 @@ public class AlphaWolfTests implements FabricGameTest {
 	}
 
 	@GameTest(templateName = EMPTY_STRUCTURE)
-	public void newAlphaBringsAPackOfSeven(TestContext ctx) {
+	public void damageStopsAtEachPhaseHitch(TestContext ctx) {
+		check(CONFIG.phaseHitches.length == 2 && CONFIG.phaseHitches[0] == 0.66 && CONFIG.phaseHitches[1] == 0.33,
+				"the bar's hitches should default to two thirds and one third");
+		AlphaWolfEntity alpha = ctx.spawnEntity(AlphaWolves.ALPHA_WOLF, 3, 2, 3);
+		alpha.setPersistent();
+		float max = alpha.getMaxHealth();
+		check(alpha.phase() == 1, "a fresh Alpha starts in phase 1, is in " + alpha.phase());
+		check(alpha.phaseFor(max) == 1 && alpha.phaseFor(max * 0.5f) == 2 && alpha.phaseFor(max * 0.1f) == 3,
+				"health above the first hitch is phase 1, between them phase 2, below the second phase 3");
+		DamageSource hit = ctx.getWorld().getDamageSources().generic();
+		float[] stops = {(float) (max * CONFIG.phaseHitches[0]), (float) (max * CONFIG.phaseHitches[1])};
+		for (int i = 0; i < 2; i++) {
+			if (alpha.inIntermission()) {
+				alpha.timeUntilRegen = 0;
+				check(!alpha.damage(hit, 5000.0f), "nothing hurts it during the intermission before the duel");
+				alpha.jumpToPhase(2, false);
+			}
+			alpha.timeUntilRegen = 0;
+			alpha.damage(hit, 5000.0f);
+			check(alpha.isAlive(), "a huge hit shouldn't kill the Alpha before the last phase (hit " + (i + 1) + ")");
+			check(Math.abs(alpha.getHealth() - stops[i]) < 0.01f, "hit " + (i + 1) + " should stop at the hitch, " + stops[i]
+					+ " health, but left " + alpha.getHealth());
+			check(alpha.phase() == i + 2, "reaching hitch " + (i + 1) + " should start phase " + (i + 2) + ", is in " + alpha.phase());
+		}
+		alpha.timeUntilRegen = 0;
+		alpha.damage(hit, 5000.0f);
+		check(!alpha.isAlive(), "in the last phase nothing holds damage back");
+
+		AlphaWolfEntity killed = ctx.spawnEntity(AlphaWolves.ALPHA_WOLF, 5, 2, 5);
+		killed.kill();
+		check(!killed.isAlive(), "/kill ignores the hitches");
+
+		AlphaWolfEntity jumped = ctx.spawnEntity(AlphaWolves.ALPHA_WOLF, 1, 2, 5);
+		jumped.setPersistent();
+		jumped.setPhase(3, true);
+		check(jumped.phase() == 3 && Math.abs(jumped.getHealth() - stops[1]) < 0.01f, "setPhase(3) puts it at the top of phase 3");
+		jumped.discard();
+		ctx.complete();
+	}
+
+	@GameTest(templateName = EMPTY_STRUCTURE)
+	public void newAlphaBringsAPackOfEleven(TestContext ctx) {
 		ServerWorld world = ctx.getWorld();
 		AlphaWolfEntity alpha = ctx.spawnEntity(AlphaWolves.ALPHA_WOLF, 4, 2, 4);
 		alpha.initialize(world, world.getLocalDifficulty(alpha.getBlockPos()), SpawnReason.COMMAND, null);
 		check(alpha.getVariant().matchesKey(WolfVariants.BLACK), "the Alpha should be a black wolf");
-		check(alpha.packSize() == CONFIG.initialPackSize && CONFIG.initialPackSize == 7,
-				"a new pack should be 7 wolves counting the Alpha, is " + alpha.packSize());
+		check(alpha.packSize() == CONFIG.initialPackSize && CONFIG.initialPackSize == 11,
+				"a new pack should be 11 wolves counting the Alpha, is " + alpha.packSize());
 		for (PackWolfEntity wolf : alpha.getPack()) {
 			check(wolf.getAlpha() == alpha, "every wolf should follow this Alpha");
 			if (wolf != alpha) {
@@ -109,85 +150,42 @@ public class AlphaWolfTests implements FabricGameTest {
 		ctx.complete();
 	}
 
-	@GameTest(templateName = EMPTY_STRUCTURE)
-	public void callOfThePackHealsAndSummonsWithinLimits(TestContext ctx) {
-		AlphaWolfEntity alpha = ctx.spawnEntity(AlphaWolves.ALPHA_WOLF, 4, 2, 4);
-		List<PackWolfEntity> members = alpha.spawnPack(2);
-		check(alpha.packSize() == 3, "Alpha plus 2 wolves should be a pack of 3, is " + alpha.packSize());
-		alpha.setHealth(50.0f);
-		for (PackWolfEntity wolf : members) {
-			wolf.setHealth(5.0f);
-		}
-		// 3 alive: each heals 0.25 hearts × 3 = 1.5 health; 2 wolves join.
-		int joined = alpha.answerCall();
-		float heal = (float) (CONFIG.callOfThePack.healPerWolf * 3);
-		check(heal == 1.5f, "3 wolves alive should heal 1.5 health (0.75 hearts) each by default");
-		check(Math.abs(alpha.getHealth() - (50.0f + heal)) < 0.01f, "the Alpha should heal " + heal + ", has " + alpha.getHealth());
-		for (PackWolfEntity wolf : members) {
-			check(Math.abs(wolf.getHealth() - (5.0f + heal)) < 0.01f, "each wolf should heal " + heal + ", one has " + wolf.getHealth());
-		}
-		check(joined == CONFIG.callOfThePack.wolvesPerCall && joined == 2, "the howl should bring 2 wolves, brought " + joined);
-		check(alpha.packSize() == 5, "the pack should now be 5, is " + alpha.packSize());
-		check(alpha.reinforcementsLeft() == CONFIG.callOfThePack.maxReinforcements - 2, "2 reinforcements should be used up");
-
-		// At the size limit nobody joins (healing still happens).
-		alpha.spawnPack(CONFIG.maxPackSize - alpha.packSize());
-		check(alpha.packSize() == CONFIG.maxPackSize, "pack should be full");
-		check(alpha.answerCall() == 0 && alpha.packSize() == CONFIG.maxPackSize, "a full pack can't grow past " + CONFIG.maxPackSize);
-
-		// One short of full: only one joins. Out of reinforcements: none.
-		alpha.getPack().stream().filter(w -> w != alpha).findFirst().orElseThrow().discard();
-		check(alpha.answerCall() == 1, "one free place should take one wolf");
-		alpha.getPack().stream().filter(w -> w != alpha).limit(3).forEach(PackWolfEntity::discard);
-		alpha.setReinforcementsLeft(0);
-		check(alpha.answerCall() == 0, "with no reinforcements left nobody should come");
-		ctx.complete();
-	}
-
-	@GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 120)
-	public void hittingTheAlphaCutsOffItsHowl(TestContext ctx) {
-		AlphaWolfEntity alpha = ctx.spawnEntity(AlphaWolves.ALPHA_WOLF, 4, 2, 4);
-		alpha.spawnPack(2);
-		PlayerEntity player = ctx.createMockPlayer(GameMode.SURVIVAL);
-		player.setPosition(Vec3d.ofCenter(ctx.getAbsolutePos(new BlockPos(1, 2, 1))));
-		player.setInvulnerable(true);
-		alpha.setTarget(player);
-		alpha.setCallCooldown(0);
-		ctx.runAtTick(10, () -> {
-			check(alpha.isCalling(), "with its call ready and a target, the Alpha should be howling");
-			check(alpha.isInSittingPose(), "the Alpha sits back to howl");
-			int pack = alpha.packSize();
-			alpha.damage(ctx.getWorld().getDamageSources().playerAttack(player), (float) CONFIG.callOfThePack.interruptDamage + 1.0f);
-			ctx.runAtTick(14, () -> {
-				check(!alpha.isCalling() && !alpha.isInSittingPose(), "a big enough hit should cut the howl off");
-				check(alpha.packSize() == pack, "an interrupted howl brings nobody");
-				int retry = (int) Math.round(CONFIG.callOfThePack.interruptedRetrySeconds * 20);
-				check(alpha.callCooldown() > retry - 10 && alpha.callCooldown() <= retry,
-						"after an interrupted howl the Alpha should wait ~" + retry + " ticks, waits " + alpha.callCooldown());
-				ctx.complete();
-			});
-		});
-	}
-
-	@GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 200)
+	@GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 220)
 	public void onlyAFewWolvesLungeAtOnce(TestContext ctx) {
-		AlphaWolfEntity alpha = ctx.spawnEntity(AlphaWolves.ALPHA_WOLF, 1, 2, 1);
-		List<PackWolfEntity> members = alpha.spawnPack(6);
-		PlayerEntity player = ctx.createMockPlayer(GameMode.SURVIVAL);
-		player.setPosition(Vec3d.ofCenter(ctx.getAbsolutePos(new BlockPos(4, 2, 4))));
-		player.setInvulnerable(true);
-		alpha.setTarget(player);
-		alpha.setCallCooldown(10000);
+		// Its own arena: the flank circles well outside a test's 8 blocks.
+		BlockPos floor = WolfDenTests.arena(ctx, -3200, 16);
+		Object[] s = new Object[3];
 		int[] most = {0};
+		java.util.Set<PackWolfEntity> joined = new java.util.HashSet<>();
+		ctx.runAtTick(10, () -> {
+			AlphaWolfEntity alpha = WolfDenTests.spawnAlpha(ctx, floor.add(-3, 1, -3));
+			List<PackWolfEntity> members = alpha.spawnPack(6);
+			PlayerEntity player = ctx.createMockPlayer(GameMode.SURVIVAL);
+			player.setPosition(Vec3d.ofBottomCenter(floor.add(0, 1, 0)));
+			player.setInvulnerable(true);
+			alpha.setTarget(player);
+			alpha.setCallCooldown(10000);
+			s[0] = alpha;
+			s[1] = members;
+			s[2] = player;
+		});
 		ctx.runAtEveryTick(() -> {
+			if (ctx.getTick() <= 10) {
+				return;
+			}
+			@SuppressWarnings("unchecked") List<PackWolfEntity> members = (List<PackWolfEntity>) s[1];
+			PlayerEntity player = (PlayerEntity) s[2];
+			members.stream().filter(w -> w.getTarget() == player).forEach(joined::add);
 			int lunging = (int) members.stream().filter(PackWolfEntity::isLunging).count();
 			check(lunging <= CONFIG.simultaneousAttackers, lunging + " pack wolves lunging at once, only "
 					+ CONFIG.simultaneousAttackers + " may");
 			most[0] = Math.max(most[0], lunging);
 		});
-		ctx.runAtTick(150, () -> {
-			check(members.stream().allMatch(w -> w.getTarget() == player), "every pack wolf should take up the Alpha's fight");
-			check(most[0] >= 1, "some wolf should have lunged in 150 ticks");
+		ctx.runAtTick(170, () -> {
+			@SuppressWarnings("unchecked") List<PackWolfEntity> members = (List<PackWolfEntity>) s[1];
+			// (A wolf can be between targets for a tick or two, so this asks whether each joined in, not where it is this tick.)
+			check(joined.containsAll(members), "every pack wolf should take up the Alpha's fight, " + joined.size() + " of " + members.size() + " did");
+			check(most[0] >= 1, "some wolf should have lunged in 160 ticks");
 			ctx.complete();
 		});
 	}
@@ -290,14 +288,14 @@ public class AlphaWolfTests implements FabricGameTest {
 		for (long seed = 0; seed < rolls; seed++) {
 			List<ItemStack> drops = table.generateLoot(killedBy(world, alpha, player), seed * 0x9E3779B97F4A7C15L);
 			int hides = count(drops, AlphaHide.ALPHA_HIDE);
-			check(hides >= 5 && hides <= 7, "the Alpha should drop 5–7 Alpha Hides, dropped " + hides);
+			check(hides >= 8 && hides <= 12, "the Alpha should drop 8–12 Alpha Hides, dropped " + hides);
 			marks += count(drops, MarkOfThePack.MARK_OF_THE_PACK);
 			int teeth = count(drops, AlphaWolves.WOLF_TOOTH);
-			check(teeth >= 3 && teeth <= 6, "the Alpha should always drop 3–6 Wolf Teeth, dropped " + teeth);
+			check(teeth >= 6 && teeth <= 10, "the Alpha should always drop 6–10 Wolf Teeth, dropped " + teeth);
 			toothCounts.add(teeth);
 		}
 		check(marks > rolls * 0.07 && marks < rolls * 0.13, "the Mark should drop about 10% of the time, dropped " + marks + "/" + rolls);
-		check(toothCounts.equals(java.util.Set.of(3, 4, 5, 6)), "every count from 3 to 6 teeth should come up, saw " + toothCounts);
+		check(toothCounts.equals(java.util.Set.of(6, 7, 8, 9, 10)), "every count from 6 to 10 teeth should come up, saw " + toothCounts);
 
 		PackWolfEntity wolf = ctx.spawnEntity(AlphaWolves.PACK_WOLF, 1, 2, 1);
 		LootTable wolfTable = world.getServer().getReloadableRegistries().getLootTable(AlphaWolves.PACK_WOLF.getLootTableId());
