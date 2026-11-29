@@ -7,6 +7,8 @@ import net.minecraft.entity.ai.NoPenaltyTargeting;
 import net.minecraft.entity.ai.goal.ActiveTargetGoal;
 import net.minecraft.entity.ai.goal.Goal;
 import net.minecraft.entity.ai.goal.RevengeGoal;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.DustParticleEffect;
@@ -30,10 +32,16 @@ import java.util.function.Predicate;
  *  - {@link CircleGoal}: everyone without a turn keeps a spot in an even ring round you that turns
  *    slowly, creeping with its head low, darting in now and then with a snap (a feint), so the pack
  *    surrounds you and keeps up the pressure without all biting at once.
+ *    From right behind you the bite is a Hamstring: it latches on and slows you until you hit it. At
+ *    prey standing up on something it leaps up after it (Pull Down) and knocks it off. At prey holding a
+ *    shield up at it, it goes for the rim (Shield Rip) and tears the guard down. The Alpha's own bite,
+ *    in phase 2, is a combo of two.
+ *  - {@link RingGuardGoal}: phase 2, the pack holds the ring and bites whoever comes near it.
  *  - {@link PincerGoal}: sent in by the Alpha's bark, two wolves on opposite sides crouch, then leap
  *    one after the other (the Alpha's side is {@link AlphaGoals.PincerGoal}).
- *  - {@link CallOfThePackGoal}: the Alpha sits back and howls; hit it hard enough to cut it off.
- *    {@link ChorusGoal}: the rest of the pack sits and howls with it (and doesn't bite meanwhile).
+ *  - {@link RingRushGoal}: Close the Ring, phase 1. Every wolf round you crouches, then they all leap at
+ *    once (the Alpha's side, and the hit, is {@link AlphaGoals.CloseTheRingGoal}).
+ *  - {@link CallOfThePackGoal}: phase 1, the Alpha sits back and howls; hit it hard enough to cut it off.
  *  - {@link ScatterGoal}: with the Alpha dead, run from the player and vanish.
  *  - {@link AlphaTargetGoal} / {@link FollowAlphaGoal}: pack wolves fight what the Alpha fights and keep near it.
  *  - {@link RestGoal} / {@link GoToBedGoal}: a den pack sleeps until attacked, and walks back to bed after.
@@ -93,7 +101,7 @@ public final class PackGoals {
 		}
 	}
 
-	/** Asleep or getting up: hold still (and keep everything else from running). */
+	/** Asleep, getting up or downed: hold still (and keep everything else from running). */
 	public static final class RestGoal extends Goal {
 		private final PackWolfEntity wolf;
 
@@ -104,7 +112,7 @@ public final class PackGoals {
 
 		@Override
 		public boolean canStart() {
-			return this.wolf.getAction().isResting();
+			return this.wolf.getAction().isResting() || this.wolf.isDowned();
 		}
 
 		@Override
@@ -121,7 +129,7 @@ public final class PackGoals {
 		public void tick() {
 			this.wolf.getNavigation().stop();
 			// Lying still: don't let the head keep turning towards whatever it last looked at.
-			if (this.wolf.isSleeping()) {
+			if (this.wolf.isSleeping() || this.wolf.isDowned()) {
 				this.wolf.setHeadYaw(this.wolf.bodyYaw);
 				this.wolf.setPitch(0.0f);
 			}
@@ -138,7 +146,10 @@ public final class PackGoals {
 	 * {@link WolfAction#LEAPING}) → RETREAT (bound back out, so the next wolf can come in).
 	 */
 	public static final class LungeGoal extends Goal {
-		private enum Phase { APPROACH, WINDUP, LUNGE, RETREAT, DONE }
+		private enum Phase { APPROACH, WINDUP, LUNGE, LATCH, RETREAT, DONE }
+
+		/** How far behind the prey (see PackTactics.behindness) a wolf must be for its bite to be a Hamstring. */
+		public static final double HAMSTRING_BEHIND = 0.75;
 
 		/** Within this distance a wolf stops to wind up instead of running further in. */
 		private static final double WINDUP_RANGE = 3.2;
@@ -153,6 +164,16 @@ public final class PackGoals {
 		/** It broke off its run because the player stared it down; and ticks in a row it's been looked at. */
 		private boolean staredDown;
 		private int watchedTicks;
+		/** This bite is a Hamstring (latches on); this one leaps up at prey standing above it. */
+		private boolean hamstring;
+		private boolean pullDown;
+		/** This bite goes for the shield; bites left in the Alpha's combo; this windup's length. */
+		private boolean rip;
+		private int combo;
+		private int windupTicks;
+		private Vec3d leapFrom = Vec3d.ZERO;
+		/** Where it hangs on, relative to the prey, while latched. */
+		private Vec3d latchOffset = Vec3d.ZERO;
 
 		public LungeGoal(PackWolfEntity wolf) {
 			this.wolf = wolf;
@@ -162,28 +183,38 @@ public final class PackGoals {
 		@Override
 		public boolean canStart() {
 			LivingEntity target = this.wolf.getTarget();
-			if (target == null || this.wolf.isScattering() || this.wolf.lungeCooldown > 0 || !isValidTarget(this.wolf, target)) {
+			if (target == null || this.wolf.isScattering() || this.wolf.lungeCooldown > 0 || this.wolf.isGuardingRing()
+					|| !isValidTarget(this.wolf, target)) {
 				return false;
 			}
+			if (!(this.wolf instanceof AlphaWolfEntity) && this.wolf.getAlpha() != null && this.wolf.getAlpha().phase() == 3) {
+				return false; // phase 3: the pack is its Alpha's to feed on, not to fight with
+			}
 			AlphaWolfEntity alpha = this.wolf.getAlpha();
-			if (alpha == this.wolf && this.wolf.squaredDistanceTo(target) > 9.0 * 9.0) {
-				return false; // the Alpha closes long gaps with a Pounce instead
+			if (alpha == this.wolf && !alpha.duelOn()) {
+				return false; // the duel hasn't started, or its prey has left the ring
+			}
+			if (alpha == this.wolf && (alpha.phase() == 1 || this.wolf.squaredDistanceTo(target) > 9.0 * 9.0)) {
+				return false; // the Alpha closes long gaps with a Pounce instead, and in phase 1 leaves the biting to the pack
 			}
 			return alpha == null || alpha.canClaimLunge(this.wolf);
 		}
 
 		@Override
 		public boolean shouldContinue() {
+			if (this.wolf.isDowned()) {
+				return false;
+			}
 			if (this.phase == Phase.RETREAT) {
 				return this.phaseTicks < RETREAT_TICKS && !this.wolf.isScattering();
 			}
 			return this.phase != Phase.DONE && this.target != null && isValidTarget(this.wolf, this.target) && !this.wolf.isScattering();
 		}
 
-		/** Mid-leap a bite can't be called off. */
+		/** Mid-leap a bite can't be called off, and a latched wolf holds on. */
 		@Override
 		public boolean canStop() {
-			return this.phase != Phase.LUNGE;
+			return this.phase != Phase.LUNGE && this.phase != Phase.LATCH;
 		}
 
 		@Override
@@ -192,6 +223,13 @@ public final class PackGoals {
 			this.wolf.lunging = true;
 			this.staredDown = false;
 			this.watchedTicks = 0;
+			this.hamstring = false;
+			this.pullDown = false;
+			this.rip = false;
+			this.wolf.setIntent(true);
+			AlphaWolfEntity self = this.wolf instanceof AlphaWolfEntity a ? a : null;
+			FrostboundConfig.PhaseTwo duel = FrostboundConfig.get().alphaWolf.phaseTwo;
+			this.combo = self != null && self.phase() >= 2 ? Math.max(0, (self.isBloodied() ? duel.bloodiedComboBites : duel.comboBites) - 1) : 0;
 			if (this.wolf.getAction() == WolfAction.STALKING) {
 				this.wolf.setAction(WolfAction.NONE);
 			}
@@ -206,15 +244,30 @@ public final class PackGoals {
 		@Override
 		public void stop() {
 			this.wolf.lunging = false;
-			if (this.wolf.getAction() == WolfAction.CROUCH || this.wolf.getAction() == WolfAction.LEAPING) {
+			WolfAction action = this.wolf.getAction();
+			if (action == WolfAction.CROUCH || action == WolfAction.LOW_CROUCH || action == WolfAction.LEAPING || action == WolfAction.LATCHED
+					|| action == WolfAction.RIP_WINDUP) {
 				this.wolf.setAction(WolfAction.NONE);
 			}
 			AlphaWolfEntity alpha = this.wolf.getAlpha();
 			if (alpha != null) {
 				alpha.releaseLunge(this.wolf);
+				if (this.hamstring) {
+					alpha.releaseHamstring();
+				}
 			}
-			// Let the next wolf have a go; the Alpha waits a little longer between bites.
+			this.hamstring = false;
+			this.rip = false;
+			this.wolf.setIntent(false);
+			// Let the next wolf have a go; the Alpha waits a little longer between bites, and the last of a pack hardly at all.
 			this.wolf.lungeCooldown = (this.wolf instanceof AlphaWolfEntity ? 40 : 25) + this.wolf.getRandom().nextInt(30);
+			if (this.wolf instanceof AlphaWolfEntity self && self.phase() >= 2) {
+				// The duel: barely a breath between its bites.
+				this.wolf.lungeCooldown = FrostboundConfig.get().alphaWolf.phaseTwo.lungeCooldownTicks + this.wolf.getRandom().nextInt(15);
+			}
+			if (alpha != null && alpha != this.wolf && alpha.isDesperate()) {
+				this.wolf.lungeCooldown = (int) (this.wolf.lungeCooldown * FrostboundConfig.get().alphaWolf.phaseOne.lastWolvesCooldown);
+			}
 			if (this.staredDown) {
 				// Slinks back to the ring with a snarl, and tries again soon.
 				this.wolf.gazeChecks++;
@@ -247,7 +300,7 @@ public final class PackGoals {
 					double distance = this.wolf.squaredDistanceTo(this.target);
 					if (this.phaseTicks > MAX_APPROACH_TICKS || this.alphaNeedsRoom()) {
 						this.phase = Phase.DONE; // (checked first: no crouching to bite once the Alpha starts a big move)
-					} else if (distance <= WINDUP_RANGE * WINDUP_RANGE || this.wolf.isInAttackRange(this.target)) {
+					} else if (distance <= WINDUP_RANGE * WINDUP_RANGE || this.wolf.isInAttackRange(this.target) || this.canPullDown()) {
 						this.windUp();
 					} else if (this.isStaredDown(distance)) {
 						this.staredDown = true;
@@ -267,23 +320,101 @@ public final class PackGoals {
 					if (this.phaseTicks % 6 == 0) {
 						this.kickUpGround(3);
 					}
-					if (this.phaseTicks >= FrostboundConfig.get().alphaWolf.lungeWindupTicks) {
+					if (this.phaseTicks >= this.windupTicks) {
 						this.leap();
 					}
 				}
 				case LUNGE -> {
-					if (this.wolf.isInAttackRange(this.target)) {
-						this.wolf.tryAttack(this.target);
+					boolean reached = this.wolf.isInAttackRange(this.target)
+							|| (this.pullDown && this.wolf.getBoundingBox().expand(0.4).intersects(this.target.getBoundingBox()));
+					if (reached) {
+						if (this.rip && ShieldBreak.breakShield(this.target, FrostboundConfig.get().alphaWolf.shieldRip.shieldTicks)) {
+							// Tears the guard down and drags the prey a step in; then the bite lands.
+							Vec3d pull = this.wolf.getPos().subtract(this.target.getPos()).multiply(1.0, 0.0, 1.0);
+							if (pull.lengthSquared() > 1.0E-4) {
+								this.target.addVelocity(pull.normalize().multiply(0.35));
+								this.target.velocityModified = true;
+							}
+							this.wolf.playSound(SoundEvents.ENTITY_FOX_BITE, 1.5f, 0.7f);
+						}
+						boolean bit = this.wolf.tryAttack(this.target);
 						this.wolf.swingHand(net.minecraft.util.Hand.MAIN_HAND);
-						this.retreat();
+						if (bit && this.pullDown) {
+							this.knockOff();
+						}
+						if (bit && this.hamstring) {
+							this.latch();
+						} else if (this.combo > 0 && this.wolf.squaredDistanceTo(this.target) < 4.0 * 4.0) {
+							this.followUp();
+						} else {
+							this.retreat();
+						}
 					} else if (this.phaseTicks > MAX_LUNGE_TICKS) {
 						this.retreat(); // missed: dodged or out of reach
 					} else if (this.wolf.isOnGround() && this.phaseTicks > 3) {
 						this.wolf.getNavigation().startMovingTo(this.target, 1.6);
 					}
 				}
+				case LATCH -> this.holdOn();
 				case RETREAT, DONE -> {
 				}
+			}
+		}
+
+		/**
+		 * Pull Down: prey standing on something up to {@code pullDownMaxHeight} above the wolf, and close
+		 * enough across, gets leapt at from below.
+		 */
+		private boolean canPullDown() {
+			double up = this.target.getY() - this.wolf.getY();
+			return up > 1.2 && up <= FrostboundConfig.get().alphaWolf.phaseOne.pullDownMaxHeight && this.wolf.isOnGround()
+					&& PackTactics.horizontalSquaredDistance(this.wolf.getPos(), this.target.getPos()) <= 3.0 * 3.0;
+		}
+
+		/** A Pull Down's bite drags the prey off its perch, towards where the wolf leapt from. */
+		private void knockOff() {
+			double strength = FrostboundConfig.get().alphaWolf.phaseOne.pullDownKnockback;
+			this.target.takeKnockback(strength, this.target.getX() - this.leapFrom.x, this.target.getZ() - this.leapFrom.z);
+			this.target.velocityModified = true;
+		}
+
+		/** Hamstring: it caught hold. It hangs on where it bit, and the Alpha sends the next wolf straight in. */
+		private void latch() {
+			this.enter(Phase.LATCH);
+			this.wolf.setAction(WolfAction.LATCHED);
+			this.wolf.lunging = false;
+			this.wolf.hitWhileLatched = false;
+			this.wolf.getNavigation().stop();
+			Vec3d side = this.wolf.getPos().subtract(this.target.getPos()).multiply(1.0, 0.0, 1.0);
+			this.latchOffset = (side.lengthSquared() < 1.0E-4 ? new Vec3d(0.0, 0.0, -1.0) : side.normalize()).multiply(0.85);
+			this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.4f, 0.75f);
+			AlphaWolfEntity alpha = this.wolf.getAlpha();
+			if (alpha != null) {
+				alpha.releaseLunge(this.wolf);
+				alpha.onHamstring(this.wolf);
+			}
+		}
+
+		/** Latched on: dragged along on its side of the prey, slowing it, until hit, shaken off or out of time. */
+		private void holdOn() {
+			FrostboundConfig.PhaseOne config = FrostboundConfig.get().alphaWolf.phaseOne;
+			boolean gone = this.target == null || !this.target.isAlive() || this.wolf.squaredDistanceTo(this.target) > 3.0 * 3.0;
+			if (gone || this.wolf.hitWhileLatched || this.phaseTicks > config.hamstringHoldTicks) {
+				if (this.wolf.hitWhileLatched) {
+					this.wolf.playSound(SoundEvents.ENTITY_WOLF_HURT, 1.0f, 1.3f);
+				}
+				this.retreat();
+				return;
+			}
+			Vec3d at = this.target.getPos().add(this.latchOffset);
+			this.wolf.setVelocity(Vec3d.ZERO);
+			this.wolf.refreshPositionAndAngles(at.x, this.target.getY(), at.z, this.wolf.getYaw(), this.wolf.getPitch());
+			this.faceTarget();
+			this.target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 4, Math.max(0, config.hamstringSlownessLevel - 1),
+					false, false, true));
+			if (this.phaseTicks % 8 == 0) {
+				this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 0.9f, 0.9f + this.wolf.getRandom().nextFloat() * 0.2f);
+				this.kickUpGround(3);
 			}
 		}
 
@@ -294,7 +425,8 @@ public final class PackGoals {
 		 */
 		private boolean isStaredDown(double squaredDistance) {
 			FrostboundConfig.Hunting config = FrostboundConfig.get().alphaWolf.hunting;
-			boolean watched = !(this.wolf instanceof AlphaWolfEntity) && this.target instanceof PlayerEntity
+			AlphaWolfEntity alpha = this.wolf.getAlpha();
+			boolean watched = !(this.wolf instanceof AlphaWolfEntity) && this.target instanceof PlayerEntity && (alpha == null || !alpha.isDesperate())
 					&& this.wolf.gazeChecks < config.gazeHoldsOff && squaredDistance > WINDUP_RANGE * WINDUP_RANGE
 					&& PackTactics.isWatching(this.target, this.wolf, config.gazeDegrees);
 			this.watchedTicks = watched ? this.watchedTicks + 1 : 0;
@@ -329,12 +461,33 @@ public final class PackGoals {
 			}
 		}
 
-		/** The tell: stop, drop into a crouch, growl, and dig in. */
+		/**
+		 * The tell: stop, drop into a crouch, growl, and dig in. From right behind the prey (and with the
+		 * pack's Hamstring free) it's a Hamstring's tell instead: belly to the ground, ears flat, a deep snarl.
+		 */
 		private void windUp() {
 			this.enter(Phase.WINDUP);
+			this.windupTicks = FrostboundConfig.get().alphaWolf.lungeWindupTicks;
 			this.wolf.getNavigation().stop();
-			this.wolf.setAction(WolfAction.CROUCH);
-			this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.2f, this.wolf instanceof AlphaWolfEntity ? 0.6f : 1.0f);
+			this.pullDown = this.canPullDown();
+			AlphaWolfEntity alpha = this.wolf.getAlpha();
+			boolean packWolf = alpha != null && alpha != this.wolf;
+			double behind = PackTactics.behindness(this.target, this.wolf.getPos());
+			// A shield held up at it, from in front: it goes for the rim.
+			this.rip = !this.pullDown && packWolf && this.target instanceof PlayerEntity && behind < 0.4
+					&& alpha.targetBlockedWithin(FrostboundConfig.get().alphaWolf.shieldRip.blockedWithinTicks) && alpha.claimShieldRip();
+			this.hamstring = !this.pullDown && !this.rip && packWolf && behind >= HAMSTRING_BEHIND && alpha.claimHamstring();
+			if (this.rip) {
+				this.wolf.setAction(WolfAction.RIP_WINDUP);
+				this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.5f, 1.35f);
+				this.wolf.playSound(SoundEvents.ENTITY_FOX_BITE, 0.8f, 1.6f);
+			} else if (this.hamstring) {
+				this.wolf.setAction(WolfAction.LOW_CROUCH);
+				this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.8f, 0.55f);
+			} else {
+				this.wolf.setAction(WolfAction.CROUCH);
+				this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.2f, this.wolf instanceof AlphaWolfEntity ? 0.6f : 1.0f);
+			}
 			this.kickUpGround(8);
 		}
 
@@ -342,25 +495,52 @@ public final class PackGoals {
 			this.enter(Phase.LUNGE);
 			this.wolf.setAction(WolfAction.LEAPING);
 			this.faceTarget();
+			this.leapFrom = this.wolf.getPos();
 			if (this.wolf.isOnGround()) {
 				Vec3d toward = new Vec3d(this.target.getX() - this.wolf.getX(), 0.0, this.target.getZ() - this.wolf.getZ());
-				if (toward.lengthSquared() > 1.0E-7) {
-					toward = toward.normalize().multiply(0.55).add(this.wolf.getVelocity().multiply(0.2));
+				double up = this.target.getY() - this.wolf.getY();
+				if (this.pullDown && up > 0.5) {
+					// High enough to reach the prey's feet, timed to arrive at the top of the arc.
+					double vy = Math.sqrt(2.0 * 0.08 * (up + 0.9)) * 1.06;
+					double across = Math.sqrt(toward.lengthSquared());
+					double speed = MathHelper.clamp(across / Math.max(1.0, vy / 0.08), 0.15, 0.55);
+					toward = across > 1.0E-4 ? toward.multiply(speed / across) : Vec3d.ZERO;
+					this.wolf.setVelocity(toward.x, vy, toward.z);
+					this.wolf.playSound(SoundEvents.ENTITY_GOAT_LONG_JUMP, 1.0f, 1.3f);
+				} else {
+					if (toward.lengthSquared() > 1.0E-7) {
+						toward = toward.normalize().multiply(0.55).add(this.wolf.getVelocity().multiply(0.2));
+					}
+					this.wolf.setVelocity(toward.x, 0.32, toward.z);
 				}
-				this.wolf.setVelocity(toward.x, 0.32, toward.z);
 				this.wolf.velocityDirty = true;
 			}
+		}
+
+		/** The Alpha's combo: straight into the next bite, a short crouch and a snap. */
+		private void followUp() {
+			this.combo--;
+			this.enter(Phase.WINDUP);
+			this.windupTicks = FrostboundConfig.get().alphaWolf.phaseTwo.comboGapTicks;
+			this.wolf.setAction(WolfAction.CROUCH);
+			this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.4f, 0.75f);
+			this.kickUpGround(4);
 		}
 
 		/** After the bite: bound back out of reach and give the turn up. */
 		private void retreat() {
 			this.enter(Phase.RETREAT);
 			this.wolf.setAction(WolfAction.NONE);
+			this.wolf.setIntent(false);
 			this.wolf.lunging = false;
 			this.wolf.gazeChecks = 0;
 			AlphaWolfEntity alpha = this.wolf.getAlpha();
 			if (alpha != null) {
 				alpha.releaseLunge(this.wolf);
+				if (this.hamstring) {
+					alpha.releaseHamstring();
+					this.hamstring = false;
+				}
 			}
 			if (this.target != null) {
 				Vec3d away = NoPenaltyTargeting.findFrom(this.wolf, 4, 3, this.target.getPos());
@@ -395,7 +575,11 @@ public final class PackGoals {
 		@Override
 		public boolean canStart() {
 			LivingEntity target = this.wolf.getTarget();
-			return target != null && !this.wolf.isScattering() && isValidTarget(this.wolf, target);
+			if (this.wolf instanceof AlphaWolfEntity alpha && (alpha.phase() == 1 || !alpha.duelOn())) {
+				return false; // it holds its post, or waits in the ring's middle (AlphaGoals.HoldPostGoal)
+			}
+			return target != null && !this.wolf.isScattering() && !this.wolf.isDowned() && !this.wolf.isGuardingRing()
+					&& !this.wolf.isAtTheSiphon() && isValidTarget(this.wolf, target);
 		}
 
 		@Override
@@ -412,6 +596,10 @@ public final class PackGoals {
 			// The Alpha paces just outside its wolves' ring, close enough to bite.
 			double ring = FrostboundConfig.get().alphaWolf.hunting.ringRadius;
 			this.radius = (this.wolf instanceof AlphaWolfEntity ? ring + 1.0 : ring - 1.0) + this.wolf.getRandom().nextDouble() * 1.5;
+			if (this.wolf instanceof AlphaWolfEntity alpha && alpha.phase() >= 2) {
+				// The duel: close enough that the Maul and the bites are always on.
+				this.radius = FrostboundConfig.get().alphaWolf.phaseTwo.circleRadius + this.wolf.getRandom().nextDouble();
+			}
 			this.nextFeint = 20 + this.wolf.getRandom().nextInt(60);
 			this.feintTicks = 0;
 		}
@@ -442,6 +630,15 @@ public final class PackGoals {
 			} else {
 				this.angle += this.direction * 0.05;
 				point = this.target.getPos().add(Math.cos(this.angle) * this.radius, 0.0, Math.sin(this.angle) * this.radius);
+				if (this.wolf instanceof AlphaWolfEntity self && self.phase() == 2 && self.ringCenter() != null) {
+					// The duel: pacing round its prey, but never out through its own ring.
+					Vec3d center = self.ringCenter();
+					Vec3d off = point.subtract(center).multiply(1.0, 0.0, 1.0);
+					double max = self.ringRadius() - 1.5;
+					if (off.lengthSquared() > max * max) {
+						point = center.add(off.normalize().multiply(max)).add(0.0, point.y - center.y, 0.0);
+					}
+				}
 			}
 			double toTarget = this.wolf.squaredDistanceTo(this.target);
 			double toPoint = PackTactics.horizontalSquaredDistance(this.wolf.getPos(), point);
@@ -474,7 +671,9 @@ public final class PackGoals {
 				}
 				return this.feintTicks > 0;
 			}
-			if (this.wolf instanceof AlphaWolfEntity || alphaBusy || this.wolf.getAction() != WolfAction.STALKING || --this.nextFeint > 0) {
+			AlphaWolfEntity alpha = this.wolf.getAlpha();
+			boolean flanker = alpha != null && !alpha.isAssault(this.wolf);
+			if (this.wolf instanceof AlphaWolfEntity || flanker || alphaBusy || this.wolf.getAction() != WolfAction.STALKING || --this.nextFeint > 0) {
 				return false;
 			}
 			this.feintTicks = 10;
@@ -524,7 +723,7 @@ public final class PackGoals {
 
 		@Override
 		public boolean shouldContinue() {
-			if (this.phase == Phase.DONE || this.wolf.isScattering() || !this.wolf.isAlive()) {
+			if (this.phase == Phase.DONE || this.wolf.isScattering() || !this.wolf.isAlive() || this.wolf.isDowned()) {
 				return false;
 			}
 			// Until it leaps it's following the Alpha's order; called off, it stands down.
@@ -608,7 +807,8 @@ public final class PackGoals {
 						this.wolf.swingHand(net.minecraft.util.Hand.MAIN_HAND);
 					}
 					boolean blocked = this.wolf.horizontalCollision && this.ticks > 3;
-					if (t >= 1.0 || blocked || (this.wolf.isOnGround() && this.ticks > this.airTicks / 2)) {
+					// (Done the tick after it reaches the end, so the last step is taken.)
+					if (this.ticks > this.airTicks || blocked || (this.wolf.isOnGround() && this.ticks > this.airTicks / 2)) {
 						this.phase = Phase.RECOVER;
 						this.ticks = 0;
 						this.wolf.setVelocity(Vec3d.ZERO);
@@ -642,6 +842,276 @@ public final class PackGoals {
 			this.wolf.setAction(WolfAction.LEAPING);
 			face(this.wolf, landing);
 			this.wolf.playSound(SoundEvents.ENTITY_GOAT_LONG_JUMP, 1.2f, 1.2f);
+		}
+	}
+
+	/**
+	 * One of the wolves the Alpha sends in for Close the Ring ({@link AlphaWolfEntity#rushRole}). TELL: it
+	 * crouches facing the ring's centre while the ring closes in on the prey. LEAP: at the order's
+	 * {@code ringWindupTicks} every wolf leaps at once, landing together just short of the centre (the
+	 * Alpha works out the hit, see {@link AlphaGoals.CloseTheRingGoal}). RECOVER: winded, all of them
+	 * close together: the opening for dodging it. Once started it can't be cut off.
+	 */
+	public static final class RingRushGoal extends Goal {
+		private enum Phase { TELL, AIR, RECOVER, DONE }
+
+		private final PackWolfEntity wolf;
+		private Phase phase = Phase.DONE;
+		private int ticks;
+		private Vec3d start = Vec3d.ZERO;
+		private Vec3d landing = Vec3d.ZERO;
+
+		public RingRushGoal(PackWolfEntity wolf) {
+			this.wolf = wolf;
+			this.setControls(EnumSet.of(Control.MOVE, Control.LOOK, Control.JUMP));
+		}
+
+		@Override
+		public boolean canStart() {
+			AlphaWolfEntity alpha = this.wolf.getAlpha();
+			return alpha != null && alpha != this.wolf && !this.wolf.isScattering() && alpha.rushRole(this.wolf) >= 0
+					&& alpha.rush().ticks() < FrostboundConfig.get().alphaWolf.phaseOne.ringWindupTicks;
+		}
+
+		@Override
+		public boolean shouldContinue() {
+			if (this.phase == Phase.DONE || this.wolf.isScattering() || !this.wolf.isAlive() || this.wolf.isDowned()) {
+				return false;
+			}
+			AlphaWolfEntity alpha = this.wolf.getAlpha();
+			return this.phase != Phase.TELL || (alpha != null && alpha.rushRole(this.wolf) >= 0);
+		}
+
+		@Override
+		public boolean canStop() {
+			return false;
+		}
+
+		@Override
+		public boolean shouldRunEveryTick() {
+			return true;
+		}
+
+		@Override
+		public void start() {
+			this.phase = Phase.TELL;
+			this.ticks = 0;
+			this.wolf.getNavigation().stop();
+			this.wolf.setAction(WolfAction.CROUCH);
+			this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.0f, 0.9f + this.wolf.getRandom().nextFloat() * 0.3f);
+		}
+
+		@Override
+		public void stop() {
+			WolfAction action = this.wolf.getAction();
+			if (action == WolfAction.CROUCH || action == WolfAction.LEAPING || action == WolfAction.RECOVERING) {
+				this.wolf.setAction(WolfAction.NONE);
+			}
+			this.wolf.fallDistance = 0.0f;
+			this.wolf.lungeCooldown = Math.max(this.wolf.lungeCooldown, 20 + this.wolf.getRandom().nextInt(30));
+			this.phase = Phase.DONE;
+		}
+
+		@Override
+		public void tick() {
+			this.ticks++;
+			FrostboundConfig.PhaseOne config = FrostboundConfig.get().alphaWolf.phaseOne;
+			switch (this.phase) {
+				case TELL -> {
+					this.wolf.getNavigation().stop();
+					AlphaWolfEntity alpha = this.wolf.getAlpha();
+					AlphaWolfEntity.RingRush rush = alpha == null ? null : alpha.rush();
+					if (rush == null) {
+						this.phase = Phase.DONE;
+						return;
+					}
+					face(this.wolf, rush.center);
+					if (this.ticks % 5 == 0) {
+						kickUpGround(this.wolf, 2);
+					}
+					if (rush.ticks() >= config.ringWindupTicks) {
+						this.phase = Phase.AIR;
+						this.ticks = 0;
+						this.start = this.wolf.getPos();
+						this.landing = rush.landingFor(this.wolf);
+						this.wolf.setAction(WolfAction.LEAPING);
+						face(this.wolf, this.landing);
+					}
+				}
+				case AIR -> {
+					this.wolf.fallDistance = 0.0f;
+					double t = Math.min(1.0, (double) this.ticks / AlphaWolfEntity.RingRush.AIR_TICKS);
+					double height = 0.9 + Math.sqrt(PackTactics.horizontalSquaredDistance(this.start, this.landing)) * 0.08;
+					Vec3d desired = this.start.lerp(this.landing, t).add(0.0, 4.0 * height * t * (1.0 - t), 0.0);
+					this.wolf.setVelocity(desired.subtract(this.wolf.getPos()));
+					this.wolf.velocityDirty = true;
+					if (this.ticks > AlphaWolfEntity.RingRush.AIR_TICKS || (this.wolf.horizontalCollision && this.ticks > 3)) {
+						this.phase = Phase.RECOVER;
+						this.ticks = 0;
+						this.wolf.setVelocity(Vec3d.ZERO);
+						this.wolf.velocityDirty = true;
+						this.wolf.setAction(WolfAction.RECOVERING);
+						kickUpGround(this.wolf, 6);
+					}
+				}
+				case RECOVER -> {
+					this.wolf.getNavigation().stop();
+					if (this.ticks == 2) {
+						this.wolf.playSound(SoundEvents.ENTITY_WOLF_PANT, 1.0f, 1.0f);
+					}
+					if (this.ticks >= config.ringRecoverTicks) {
+						this.phase = Phase.DONE;
+					}
+				}
+				case DONE -> {
+				}
+			}
+		}
+	}
+
+	/**
+	 * Phase 2: holding the ring. Each wolf keeps its spot on the ring ({@link AlphaWolfEntity#ringGuardPoint}),
+	 * head low, eyes on the duel. Anyone who comes within {@code guardRange} of it (knocked there, or
+	 * stepping out) gets a bite: a crouch and a growl ({@code guardWindupTicks}), a lunge, and back to its
+	 * spot. Not during the intermission.
+	 */
+	public static final class RingGuardGoal extends Goal {
+		private enum Phase { HOLD, WINDUP, LEAP }
+
+		private final PackWolfEntity wolf;
+		private Phase phase = Phase.HOLD;
+		private int ticks;
+		private int cooldown;
+
+		public RingGuardGoal(PackWolfEntity wolf) {
+			this.wolf = wolf;
+			this.setControls(EnumSet.of(Control.MOVE, Control.LOOK, Control.JUMP));
+		}
+
+		@Override
+		public boolean canStart() {
+			return this.wolf.isGuardingRing() && !this.wolf.getAction().isResting() && !this.wolf.isDowned();
+		}
+
+		@Override
+		public boolean shouldContinue() {
+			return this.canStart();
+		}
+
+		@Override
+		public boolean canStop() {
+			return this.phase == Phase.HOLD;
+		}
+
+		@Override
+		public boolean shouldRunEveryTick() {
+			return true;
+		}
+
+		@Override
+		public void start() {
+			this.phase = Phase.HOLD;
+			this.wolf.lunging = false;
+			this.wolf.setIntent(false);
+		}
+
+		@Override
+		public void stop() {
+			WolfAction action = this.wolf.getAction();
+			if (action == WolfAction.STALKING || action == WolfAction.CROUCH || action == WolfAction.LEAPING) {
+				this.wolf.setAction(WolfAction.NONE);
+			}
+			this.wolf.setIntent(false);
+			this.wolf.getNavigation().stop();
+		}
+
+		@Override
+		public void tick() {
+			AlphaWolfEntity alpha = this.wolf.getAlpha();
+			if (alpha == null) {
+				return;
+			}
+			FrostboundConfig.PhaseTwo config = FrostboundConfig.get().alphaWolf.phaseTwo;
+			LivingEntity prey = alpha.getTarget();
+			this.ticks++;
+			if (this.cooldown > 0) {
+				this.cooldown--;
+			}
+			switch (this.phase) {
+				case HOLD -> {
+					Vec3d spot = alpha.ringGuardPoint(this.wolf);
+					double away = PackTactics.horizontalSquaredDistance(this.wolf.getPos(), spot);
+					if (away > 4.0 * 4.0) {
+						// Getting to the ring: a trot.
+						if (this.wolf.age % 5 == 0 || this.wolf.getNavigation().isIdle()) {
+							this.wolf.getNavigation().startMovingTo(spot.x, spot.y, spot.z, away > 16.0 * 16.0 ? 1.3 : 1.0);
+						}
+						if (this.wolf.getAction() == WolfAction.STALKING) {
+							this.wolf.setAction(WolfAction.NONE);
+						}
+					} else {
+						// On the ring: creeping along its stretch, head low.
+						if (away > 0.4 * 0.4) {
+							if (this.wolf.age % 5 == 0 || this.wolf.getNavigation().isIdle()) {
+								this.wolf.getNavigation().startMovingTo(spot.x, spot.y, spot.z, 0.75);
+							}
+						} else {
+							this.wolf.getNavigation().stop();
+						}
+						if (this.wolf.getAction() == WolfAction.NONE) {
+							this.wolf.setAction(WolfAction.STALKING);
+						}
+					}
+					if (prey != null && prey.isAlive()) {
+						this.wolf.getLookControl().lookAt(prey, 30.0f, 30.0f);
+						double near = PackTactics.horizontalSquaredDistance(this.wolf.getPos(), prey.getPos());
+						if (!alpha.inIntermission() && this.cooldown <= 0 && near <= config.guardRange * config.guardRange
+								&& Math.abs(prey.getY() - this.wolf.getY()) < 2.5 && isValidTarget(this.wolf, prey)) {
+							this.phase = Phase.WINDUP;
+							this.ticks = 0;
+							this.wolf.getNavigation().stop();
+							this.wolf.setAction(WolfAction.CROUCH);
+							this.wolf.setIntent(true);
+							this.wolf.playSound(SoundEvents.ENTITY_WOLF_GROWL, 1.3f, 1.0f);
+						}
+					}
+				}
+				case WINDUP -> {
+					this.wolf.getNavigation().stop();
+					if (prey == null || !prey.isAlive()) {
+						this.backToSpot();
+						return;
+					}
+					face(this.wolf, prey.getPos());
+					if (this.ticks >= config.guardWindupTicks) {
+						this.phase = Phase.LEAP;
+						this.ticks = 0;
+						this.wolf.setAction(WolfAction.LEAPING);
+						Vec3d toward = prey.getPos().subtract(this.wolf.getPos()).multiply(1.0, 0.0, 1.0);
+						if (toward.lengthSquared() > 1.0E-4) {
+							toward = toward.normalize().multiply(0.55);
+						}
+						this.wolf.setVelocity(toward.x, 0.32, toward.z);
+						this.wolf.velocityDirty = true;
+					}
+				}
+				case LEAP -> {
+					if (prey != null && prey.isAlive() && this.wolf.isInAttackRange(prey)) {
+						this.wolf.tryAttack(prey);
+						this.wolf.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+						this.backToSpot();
+					} else if (this.ticks > 14) {
+						this.backToSpot();
+					}
+				}
+			}
+		}
+
+		private void backToSpot() {
+			this.phase = Phase.HOLD;
+			this.cooldown = FrostboundConfig.get().alphaWolf.phaseTwo.guardCooldownTicks;
+			this.wolf.setAction(WolfAction.NONE);
+			this.wolf.setIntent(false);
 		}
 	}
 
@@ -744,7 +1214,7 @@ public final class PackGoals {
 		@Override
 		public boolean canStart() {
 			LivingEntity target = this.alpha.getTarget();
-			return target != null && this.alpha.callCooldown <= 0 && this.alpha.isOnGround() && !this.alpha.isScattering()
+			return target != null && this.alpha.phase() == 1 && this.alpha.callCooldown <= 0 && this.alpha.isOnGround() && !this.alpha.isScattering()
 					&& !this.alpha.isPerformingMove() && !this.alpha.pendingRoar && isValidTarget(this.alpha, target);
 		}
 
@@ -786,67 +1256,9 @@ public final class PackGoals {
 							this.alpha.getZ() + Math.sin(a) * r, 1, 0.0, 0.05, 0.0, 0.0);
 				}
 			}
-			int windup = Math.max(1, AlphaWolfEntity.ticks(FrostboundConfig.get().alphaWolf.callOfThePack.windupSeconds));
-			if (this.ticks >= windup) {
+			if (this.ticks >= this.alpha.howlWindupTicks()) {
 				this.alpha.answerCall();
 				this.answered = true;
-			}
-		}
-	}
-
-	/** While the Alpha howls, the rest of the pack sits back and howls with it (one after another, not in unison). */
-	public static final class ChorusGoal extends Goal {
-		private final PackWolfEntity wolf;
-		private int delay;
-
-		public ChorusGoal(PackWolfEntity wolf) {
-			this.wolf = wolf;
-			this.setControls(EnumSet.of(Control.MOVE, Control.LOOK, Control.JUMP));
-		}
-
-		@Override
-		public boolean canStart() {
-			AlphaWolfEntity alpha = this.wolf.getAlpha();
-			return alpha != null && alpha != this.wolf && alpha.isCalling() && !this.wolf.lunging && !this.wolf.isScattering()
-					&& this.wolf.isOnGround() && !this.wolf.getAction().isResting();
-		}
-
-		@Override
-		public boolean shouldContinue() {
-			AlphaWolfEntity alpha = this.wolf.getAlpha();
-			return alpha != null && alpha.isCalling() && !this.wolf.isScattering();
-		}
-
-		@Override
-		public void start() {
-			this.delay = 4 + this.wolf.getRandom().nextInt(14);
-			this.wolf.getNavigation().stop();
-		}
-
-		@Override
-		public void stop() {
-			this.wolf.setInSittingPose(false);
-			if (this.wolf.getAction() == WolfAction.CHORUS) {
-				this.wolf.setAction(WolfAction.NONE);
-			}
-		}
-
-		@Override
-		public boolean shouldRunEveryTick() {
-			return true;
-		}
-
-		@Override
-		public void tick() {
-			this.wolf.getNavigation().stop();
-			if (this.delay > 0 && --this.delay == 0) {
-				this.wolf.setInSittingPose(true);
-				this.wolf.setAction(WolfAction.CHORUS);
-				this.wolf.playSound(SoundEvents.ENTITY_WOLF_HOWL, 1.0f, 1.0f + this.wolf.getRandom().nextFloat() * 0.3f);
-			}
-			if (this.wolf.getAction() == WolfAction.CHORUS) {
-				this.wolf.getLookControl().lookAt(this.wolf.getX() + this.wolf.getRotationVector().x, this.wolf.getEyeY() + 4.0,
-						this.wolf.getZ() + this.wolf.getRotationVector().z);
 			}
 		}
 	}

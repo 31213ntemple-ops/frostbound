@@ -17,7 +17,7 @@ import java.util.Optional;
 public class WolfDenStructure extends Structure {
 	public static final MapCodec<WolfDenStructure> CODEC = createCodec(WolfDenStructure::new);
 	/** Most the ground may rise or fall across the den before it isn't built there. */
-	private static final int MAX_SLOPE = 7;
+	private static final int MAX_SLOPE = 8;
 
 	public WolfDenStructure(Config config) {
 		super(config);
@@ -28,10 +28,13 @@ public class WolfDenStructure extends Structure {
 		ChunkPos chunk = context.chunkPos();
 		int x = chunk.getCenterX();
 		int z = chunk.getCenterZ();
-		int r = 8;
+		// The centre and eight points round the wall.
+		int r = (int) WolfDenLayout.EDGE - 2;
+		int d = (int) Math.round(r * 0.7);
 		int[] heights = {
-				height(context, x, z), height(context, x - r, z - r), height(context, x + r, z - r),
-				height(context, x - r, z + r), height(context, x + r, z + r)};
+				height(context, x, z),
+				height(context, x - r, z), height(context, x + r, z), height(context, x, z - r), height(context, x, z + r),
+				height(context, x - d, z - d), height(context, x + d, z - d), height(context, x - d, z + d), height(context, x + d, z + d)};
 		int min = Integer.MAX_VALUE;
 		int max = Integer.MIN_VALUE;
 		int sum = 0;

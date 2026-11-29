@@ -18,6 +18,13 @@ import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.boss.BossBar;
 import net.minecraft.entity.boss.ServerBossBar;
 import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.network.packet.s2c.play.SubtitleS2CPacket;
+import net.minecraft.network.packet.s2c.play.TitleFadeS2CPacket;
+import net.minecraft.network.packet.s2c.play.TitleS2CPacket;
+import net.minecraft.particle.BlockStateParticleEffect;
+import net.minecraft.particle.DustParticleEffect;
+import org.joml.Vector3f;
+import net.minecraft.registry.tag.DamageTypeTags;
 import net.minecraft.entity.data.DataTracker;
 import net.minecraft.entity.data.TrackedData;
 import net.minecraft.entity.data.TrackedDataHandlerRegistry;
@@ -81,6 +88,30 @@ import java.util.Set;
  *
  * A boss bar (white, red once Bloodied) shows its health and how many wolves it leads, to players
  * within {@link #BAR_RANGE} blocks while it's awake. It fills up as the Alpha wakes.
+ *
+ * The fight has three phases ({@link #phase}), split by two hitches on the bar ({@code phaseHitches},
+ * drawn by the client, see {@link AlphaBar}). Damage stops at the next hitch, so no single hit skips a
+ * phase, and reaching it starts the next phase.
+ *
+ * <b>Phase 1, the pack</b> ({@code phaseOne}): the Alpha keeps to its dais ({@link #post}) and fights
+ * through its pack. It howls (heal the standing wolves, summon frost-pale ones that don't count; hit
+ * it hard enough to cut it off), orders the Pincer and Close the Ring, and swats away anyone who
+ * crowds it (Rebuff). It takes a tenth of the damage. Every wolf it started with has to be brought
+ * down ({@link PackWolfEntity#goDown}); each one down takes its share of the bar to the first hitch
+ * ({@link #phaseOneCeiling}), and the last one starts phase 2: the downed get up, the summoned vanish.
+ *
+ * <b>Phase 2, the duel</b> ({@code phaseTwo}): first an intermission ({@link #inIntermission}): the
+ * Alpha howls, the pack gets up one by one and takes the ring, the Alpha walks out to the middle and
+ * roars, and nothing can be hurt meanwhile. Then the pack holds a ring round the den ({@link #ringCenter},
+ * {@link #ringGuardPoint}) and the Alpha fights alone: a two-bite combo, chained Pounces, the Prowl,
+ * the Maul (breaks shields), and the Charge. Outside the ring it heals; arrows glance off it.
+ *
+ * <b>Phase 3, the Siphon</b> ({@code phaseThree}): the ring breaks and the pack kneels. One by one the
+ * Alpha calls them in and drains them ({@link #tickSiphon}): their colour fades to ash while a crimson
+ * stream pours into its jaws, and they crumble. The pack is mortal again, so the player can cut them
+ * down on the way in. Nothing hurts the Alpha while it feeds. Each wolf it drains is a stack
+ * ({@link #siphonStacks}): bigger, darker, crimson veins glowing through its coat, faster, harder-hitting
+ * and tougher. Then the last duel, with every move it has.
  */
 public class AlphaWolfEntity extends PackWolfEntity {
 	/** How far the pack ranges from its Alpha, for counting it. */
@@ -92,18 +123,28 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	public static final int WAKE_TICKS = 30;
 	private static final Identifier BLOODIED_SPEED = Frostbound.id("alpha_bloodied_speed");
 	private static final TrackedData<Boolean> BLOODIED = DataTracker.registerData(AlphaWolfEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+	/** Phase 3: how many of its pack it has drained, and when it last fed (age), for the client's look and pulse. */
+	private static final TrackedData<Integer> STACKS = DataTracker.registerData(AlphaWolfEntity.class, TrackedDataHandlerRegistry.INTEGER);
+	private static final TrackedData<Integer> FED_AGE = DataTracker.registerData(AlphaWolfEntity.class, TrackedDataHandlerRegistry.INTEGER);
+	private static final Identifier STACK_SCALE = Frostbound.id("alpha_siphon_scale");
+	private static final Identifier STACK_DAMAGE = Frostbound.id("alpha_siphon_damage");
+	private static final Identifier STACK_SPEED = Frostbound.id("alpha_siphon_speed");
+	// Small dust lives short: the strands stay thin threads rather than piling up into a cloud.
+	private static final DustParticleEffect STREAM = new DustParticleEffect(new Vector3f(0.85f, 0.06f, 0.12f), 0.5f);
+	private static final DustParticleEffect STREAM_DARK = new DustParticleEffect(new Vector3f(0.45f, 0.02f, 0.06f), 0.55f);
+	private static final DustParticleEffect LIFE = new DustParticleEffect(new Vector3f(0.88f, 0.93f, 1.0f), 0.6f);
 
 	private final ServerBossBar bossBar = new ServerBossBar(Text.translatable("entity.frostbound.alpha_wolf"),
-			BossBar.Color.WHITE, BossBar.Style.NOTCHED_10);
+			BossBar.Color.WHITE, BossBar.Style.PROGRESS);
 	private final Set<PackWolfEntity> attackers = new HashSet<>();
 	@Nullable
 	private List<PackWolfEntity> packCache;
 	private long packCacheTime = Long.MIN_VALUE;
 
+	/** The fight's phase: 1, 2 or 3 ({@link #PHASES}), moved on by reaching a hitch on the bar. */
+	private int phase = 1;
 	/** Ticks of fighting before the next howl. */
 	int callCooldown;
-	/** Wolves the Alpha can still call in this fight. */
-	int reinforcementsLeft;
 	boolean calling;
 	boolean callInterrupted;
 	private float callDamage;
@@ -119,10 +160,19 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	private float barFill = 1.0f;
 
 	/** The hunt: each circling wolf's spot round the prey, recomputed every {@link #RING_UPDATE_TICKS}. */
-	private final Map<PackWolfEntity, Double> ringSlots = new HashMap<>();
-	@Nullable
-	private LivingEntity ringPrey;
-	private long ringTime = Long.MIN_VALUE;
+	private final RingSlots assaultRing = new RingSlots();
+	private final RingSlots flankRing = new RingSlots();
+	/** Phase 1: the wolves pressing the attack (the rest hold the flank), and when that was last worked out. */
+	private final Set<PackWolfEntity> assault = new HashSet<>();
+	private long assaultTime = -1000L;
+
+	/** One ring's spots round its prey, recomputed every {@link #RING_UPDATE_TICKS}. */
+	private static final class RingSlots {
+		final Map<PackWolfEntity, Double> slots = new HashMap<>();
+		@Nullable
+		LivingEntity prey;
+		long time = -1000L;
+	}
 	/** Which way the ring turns this hunt (1 or -1). */
 	private int ringDirection = 1;
 	/** Whose turn to bite is next, worked out once a tick; and how long the same wolf has been offered it. */
@@ -136,16 +186,53 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	@Nullable
 	Pincer pincer;
 	int pincerCooldown;
+	/** Close the Ring under way, if any, and ticks of fighting before the next. */
+	@Nullable
+	RingRush rush;
+	int ringCooldown;
+	/** Hamstring: ticks before the next, and whether a wolf is latched on now. */
+	int hamstringCooldown;
+	private boolean hamstringActive;
+	/** Rebuff: ticks in a row its target has been crowding it, and ticks before the next. */
+	int crowdedTicks;
+	int rebuffCooldown;
+	/** Where it holds in phase 1: its bed in a den, or wherever it was when the fight started. */
+	@Nullable
+	private BlockPos post;
+	/** Phase 2: the ring's centre (null outside the duel), how far round it has turned, and the intermission. */
+	@Nullable
+	private Vec3d ringCenter;
+	private double ringTurn;
+	int intermission;
+	private int intermissionTotal;
+	/** Ticks in a row the target has been outside the ring. */
+	int outsideTicks;
+	/** Phase 3, the Siphon: under way, its clock, wolves called so far, the one being drained and for how long, and the roar after. */
+	boolean siphoning;
+	int siphonTicks;
+	private int released;
+	@Nullable
+	private PackWolfEntity drainTarget;
+	private int drainTicks;
+	int feedingRoar;
+	/** Cooldowns for the Maul, the Prowl and the pack's Shield Rip. */
+	int maulCooldown;
+	int prowlCooldown;
+	int shieldRipCooldown;
+	/** When its target last held a shield up (age). */
+	int targetBlockedAge = -100000;
+	@Nullable
+	private List<PackWolfEntity> requiredCache;
+	private long requiredCacheTime = Long.MIN_VALUE;
 
+	public static final int PHASES = 3;
 	static final int RING_UPDATE_TICKS = 10;
 	/** How far round (radians) the ring turns at each update: a slow prowl. */
 	static final double RING_TURN = 0.18;
 
 	public AlphaWolfEntity(EntityType<? extends AlphaWolfEntity> type, World world) {
 		super(type, world);
-		FrostboundConfig.CallOfThePack call = FrostboundConfig.get().alphaWolf.callOfThePack;
-		this.callCooldown = ticks(call.firstCallSeconds);
-		this.reinforcementsLeft = call.maxReinforcements;
+		this.callCooldown = ticks(FrostboundConfig.get().alphaWolf.phaseOne.firstHowlSeconds);
 		this.moveCooldown = 40;
 		this.pincerCooldown = ticks(FrostboundConfig.get().alphaWolf.pincer.firstSeconds);
 		// The scale attribute's default doesn't resize the hitbox by itself.
@@ -168,12 +255,17 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	protected void initDataTracker(DataTracker.Builder builder) {
 		super.initDataTracker(builder);
 		builder.add(BLOODIED, false);
+		builder.add(STACKS, 0);
+		builder.add(FED_AGE, -1000);
 	}
 
 	@Override
 	protected void initGoals() {
 		this.goalSelector.add(0, new SwimGoal(this));
 		this.goalSelector.add(1, new PackGoals.RestGoal(this));
+		this.goalSelector.add(1, new PhaseTwoGoals.IntermissionGoal(this));
+		this.goalSelector.add(1, new PhaseThreeGoals.SiphonGoal(this));
+		this.goalSelector.add(3, new PhaseTwoGoals.MaulGoal(this));
 		this.goalSelector.add(2, new AlphaGoals.RoarGoal(this));
 		this.goalSelector.add(2, new PackGoals.CallOfThePackGoal(this));
 		this.goalSelector.add(3, new AlphaGoals.ChargeGoal(this));
@@ -185,6 +277,9 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		this.goalSelector.add(8, new WanderAroundFarGoal(this, 0.7));
 		this.goalSelector.add(10, new LookAtEntityGoal(this, PlayerEntity.class, 12.0f));
 		this.goalSelector.add(10, new LookAroundGoal(this));
+		this.goalSelector.add(3, new AlphaGoals.CloseTheRingGoal(this));
+		this.goalSelector.add(3, new AlphaGoals.RebuffGoal(this));
+		this.goalSelector.add(4, new AlphaGoals.HoldPostGoal(this));
 		this.addTargetGoals();
 	}
 
@@ -252,7 +347,7 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		long time = this.getWorld().getTime();
 		if (this.packCache == null || this.packCacheTime != time) {
 			this.packCache = this.getWorld().getEntitiesByClass(PackWolfEntity.class, this.getBoundingBox().expand(PACK_RANGE),
-					wolf -> wolf.isAlive() && !wolf.isScattering() && wolf.isInPackOf(this));
+					wolf -> wolf.isAlive() && !wolf.isScattering() && !wolf.isDowned() && wolf.isInPackOf(this));
 			this.packCacheTime = time;
 		}
 		return this.packCache;
@@ -278,6 +373,12 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	/** One more pack wolf: next to the Alpha for a new pack, or out at the edge of the fight for reinforcements. */
 	@Nullable
 	PackWolfEntity spawnMember(boolean reinforcement) {
+		return this.spawnMember(reinforcement, false);
+	}
+
+	/** As {@link #spawnMember(boolean)}; {@code summoned} makes it a frost-pale summoned wolf. */
+	@Nullable
+	PackWolfEntity spawnMember(boolean reinforcement, boolean summoned) {
 		if (!(this.getWorld() instanceof ServerWorld world)) {
 			return null;
 		}
@@ -300,6 +401,9 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		wolf.setVariant(memberVariant(world, wolf.getBlockPos()));
 		if (this.getDen() != null) {
 			wolf.setDen(this.getDen(), null);
+		}
+		if (summoned) {
+			wolf.setSummoned();
 		}
 		if (this.getTarget() != null) {
 			wolf.setTarget(this.getTarget());
@@ -327,11 +431,50 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		if (this.attackers.contains(wolf)) {
 			return true;
 		}
-		if (this.holdsPackBack() || this.attackers.size() >= FrostboundConfig.get().alphaWolf.simultaneousAttackers) {
+		FrostboundConfig.AlphaWolfOptions config = FrostboundConfig.get().alphaWolf;
+		LivingEntity prey = wolf.getTarget();
+		if (prey != null && !this.isAssault(wolf)) {
+			// A flanker holds back, unless the prey comes to it.
+			double range = config.phaseOne.flankBiteRange;
+			return !this.holdsPackBack() && this.attackers.size() < config.simultaneousAttackers
+					&& PackTactics.horizontalSquaredDistance(wolf.getPos(), prey.getPos()) <= range * range;
+		}
+		if (this.holdsPackBack() || this.attackers.size() >= config.simultaneousAttackers) {
 			return false;
 		}
-		LivingEntity prey = wolf.getTarget();
 		return prey != null && this.nextBiter(prey) == wolf;
+	}
+
+	/**
+	 * Phase 1: whether {@code wolf} is one of the group pressing the attack (up to {@code assaultSize}:
+	 * whoever was in it and still stands, topped up with the wolves nearest the prey), rather than holding
+	 * the flank. Every wolf is outside phase 1.
+	 */
+	public boolean isAssault(PackWolfEntity wolf) {
+		if (this.phase != 1 || wolf == this) {
+			return true;
+		}
+		LivingEntity prey = this.getTarget();
+		if (prey == null) {
+			return true;
+		}
+		long time = this.getWorld().getTime();
+		int size = FrostboundConfig.get().alphaWolf.phaseOne.assaultSize;
+		// Topped up at once when short (a wolf went down), otherwise looked over every RING_UPDATE_TICKS.
+		if (time != this.assaultTime && (this.assault.size() < size || time - this.assaultTime >= RING_UPDATE_TICKS || time < this.assaultTime)) {
+			this.assaultTime = time;
+			List<PackWolfEntity> pack = this.getPack();
+			this.assault.removeIf(w -> !pack.contains(w));
+			if (this.assault.size() < size) {
+				List<PackWolfEntity> others = new ArrayList<>(pack.stream()
+						.filter(w -> w != this && !this.assault.contains(w)).toList());
+				others.sort(java.util.Comparator.comparingDouble(w -> w.squaredDistanceTo(prey)));
+				for (int i = 0; i < others.size() && this.assault.size() < size; i++) {
+					this.assault.add(others.get(i));
+				}
+			}
+		}
+		return this.assault.contains(wolf);
 	}
 
 	/**
@@ -374,7 +517,8 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	private boolean readyToBite(PackWolfEntity wolf, LivingEntity prey) {
 		WolfAction action = wolf.getAction();
 		return wolf != this && wolf.isAlive() && !wolf.isScattering() && !wolf.lunging && wolf.lungeCooldown <= 0 && wolf.getTarget() == prey
-				&& !action.isResting() && action != WolfAction.CHORUS && this.pincerRole(wolf) < 0;
+				&& !action.isResting() && action != WolfAction.LATCHED && this.pincerRole(wolf) < 0
+				&& this.rushRole(wolf) < 0 && this.isAssault(wolf);
 	}
 
 	/**
@@ -384,13 +528,16 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	 */
 	public Vec3d ringPoint(PackWolfEntity wolf, LivingEntity prey) {
 		long time = this.getWorld().getTime();
-		if (prey != this.ringPrey || time - this.ringTime >= RING_UPDATE_TICKS || !this.ringSlots.containsKey(wolf)) {
-			this.ringPrey = prey;
-			this.ringTime = time;
-			this.ringSlots.clear();
+		// Phase 1 has two rings: the assault close in, the flank further out.
+		boolean assault = this.isAssault(wolf);
+		RingSlots ring = assault ? this.assaultRing : this.flankRing;
+		if (prey != ring.prey || time - ring.time >= RING_UPDATE_TICKS || !ring.slots.containsKey(wolf)) {
+			ring.prey = prey;
+			ring.time = time;
+			ring.slots.clear();
 			List<PackWolfEntity> circling = new ArrayList<>();
 			for (PackWolfEntity member : this.getPack()) {
-				if (member != this && (member == wolf || (member.circling && member.getTarget() == prey))) {
+				if (member != this && (member == wolf || (member.circling && member.getTarget() == prey && this.isAssault(member) == assault))) {
 					circling.add(member);
 				}
 			}
@@ -401,14 +548,16 @@ public class AlphaWolfEntity extends PackWolfEntity {
 			for (int i = 0; i < angles.length; i++) {
 				angles[i] = PackTactics.angleAround(prey.getPos(), circling.get(i).getPos());
 			}
-			double[] slots = PackTactics.ringSlots(angles, this.ringDirection * RING_TURN);
+			// The flank turns the other way round, so the two rings never line up for long.
+			double[] slots = PackTactics.ringSlots(angles, (assault ? 1 : -1) * this.ringDirection * RING_TURN);
 			for (int i = 0; i < slots.length; i++) {
-				this.ringSlots.put(circling.get(i), slots[i]);
+				ring.slots.put(circling.get(i), slots[i]);
 			}
 		}
-		double angle = this.ringSlots.get(wolf);
+		double angle = ring.slots.get(wolf);
 		// A little give in the ring, so it doesn't look drawn with a compass.
-		double radius = FrostboundConfig.get().alphaWolf.hunting.ringRadius + (Math.floorMod(wolf.getId(), 3) - 1) * 0.5;
+		FrostboundConfig.AlphaWolfOptions config = FrostboundConfig.get().alphaWolf;
+		double radius = (assault ? config.hunting.ringRadius : config.phaseOne.flankRadius) + (Math.floorMod(wolf.getId(), 3) - 1) * 0.5;
 		return prey.getPos().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
 	}
 
@@ -426,6 +575,17 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		}
 		this.ringDirection = this.random.nextBoolean() ? 1 : -1;
 		this.pincerCooldown = Math.max(this.pincerCooldown, ticks(config.pincer.firstSeconds));
+		if (this.phase >= 2 && this.ringCenter == null) {
+			// Back for more after phase 1 was won (it slept on it, or you got away): straight into the duel.
+			this.ringCenter = this.defaultRingCenter();
+		}
+		if (this.phase == 1) {
+			this.ringCooldown = Math.max(this.ringCooldown, ticks(config.phaseOne.ringFirstSeconds));
+			if (!this.calling) {
+				this.callCooldown = ticks(config.phaseOne.firstHowlSeconds);
+			}
+			this.post = this.getBed() != null ? this.getBed() : this.getBlockPos();
+		}
 	}
 
 	@Override
@@ -501,7 +661,8 @@ public class AlphaWolfEntity extends PackWolfEntity {
 			WolfAction action = wolf.getAction();
 			double distance = Math.sqrt(PackTactics.horizontalSquaredDistance(wolf.getPos(), prey.getPos()));
 			if (wolf != this && wolf.isAlive() && !wolf.lunging && !wolf.isScattering() && wolf.isOnGround() && wolf.getTarget() == prey
-					&& !action.isResting() && action != WolfAction.CHORUS && distance >= 2.5 && distance <= 10.0
+					&& !action.isResting() && action != WolfAction.LATCHED && this.rushRole(wolf) < 0
+					&& this.isAssault(wolf) && distance >= 2.5 && distance <= 10.0
 					&& Math.abs(wolf.getY() - prey.getY()) < 2.5 && wolf.canSee(prey)) {
 				free.add(wolf);
 			}
@@ -556,9 +717,11 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	 */
 	public boolean holdsPackBack() {
 		return switch (this.getAction()) {
-			case POUNCE_WINDUP, CHARGE_WINDUP, CHARGING, ROARING, HOWLING, WAKING, COMMANDING -> true;
+			case POUNCE_WINDUP, CHARGE_WINDUP, CHARGING, ROARING, WAKING, COMMANDING -> true;
+			// In phase 1 the howl is the moment to go for the Alpha, so the pack fights on through it.
+			case HOWLING -> this.phase >= 2;
 			case LEAPING -> !this.lunging; // the Pounce's leap, not a bite
-			default -> this.calling;
+			default -> this.calling && this.phase >= 2;
 		};
 	}
 
@@ -568,9 +731,9 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	 */
 	public boolean isPerformingMove() {
 		return switch (this.getAction()) {
-			case POUNCE_WINDUP, CHARGE_WINDUP, CHARGING, STUNNED, ROARING, HOWLING, WAKING, RECOVERING, COMMANDING -> true;
+			case POUNCE_WINDUP, CHARGE_WINDUP, CHARGING, STUNNED, ROARING, HOWLING, WAKING, RECOVERING, COMMANDING, REARING, PROWLING, SIPHONING -> true;
 			case LEAPING -> !this.lunging; // the Pounce's leap, not a bite
-			default -> this.calling || this.pincer != null;
+			default -> this.calling || this.pincer != null || this.rush != null;
 		};
 	}
 
@@ -655,23 +818,32 @@ public class AlphaWolfEntity extends PackWolfEntity {
 			this.setBloodied(false);
 		}
 		this.moveCooldown = 30;
-		this.callCooldown = ticks(FrostboundConfig.get().alphaWolf.callOfThePack.firstCallSeconds);
+		this.callCooldown = ticks(FrostboundConfig.get().alphaWolf.phaseOne.firstHowlSeconds);
+		// Whatever it slept back up to decides where the fight picks up.
+		this.phase = this.phaseFor(this.getHealth());
 	}
 
 	public boolean isGoingHome() {
 		return this.goingHome;
 	}
 
-	/** Back in the den after a fight: lies down, and the pack gets its reinforcement budget back for next time. */
+	/** Back in the den after a fight: lies down, ready to start over next time. */
 	public void goToSleep() {
 		this.goingHome = false;
 		this.fallAsleep();
-		FrostboundConfig.AlphaWolfOptions config = FrostboundConfig.get().alphaWolf;
-		this.reinforcementsLeft = config.callOfThePack.maxReinforcements;
-		this.callCooldown = ticks(config.callOfThePack.firstCallSeconds);
+		this.callCooldown = ticks(FrostboundConfig.get().alphaWolf.phaseOne.firstHowlSeconds);
 		this.calling = false;
 		this.pendingRoar = false;
 		this.pincer = null;
+		this.rush = null;
+		this.post = null;
+		this.ringCenter = null;
+		this.intermission = 0;
+		this.hamstringActive = false;
+		this.siphoning = false;
+		this.drainTarget = null;
+		this.feedingRoar = 0;
+		this.setSiphonStacks(0);
 		this.bossBar.clearPlayers();
 	}
 
@@ -679,6 +851,814 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	public void fallAsleep() {
 		super.fallAsleep();
 		this.calling = false;
+	}
+
+	// --- Phases ---
+
+	/** The fight's phase, 1 to {@link #PHASES}. */
+	public int phase() {
+		return this.phase;
+	}
+
+	/** The health at which phase {@code phase} ends (its lower hitch), or 0 for the last phase. */
+	public float hitchHealth(int phase) {
+		double[] hitches = FrostboundConfig.get().alphaWolf.phaseHitches;
+		return phase >= 1 && phase <= hitches.length ? (float) (this.getMaxHealth() * hitches[phase - 1]) : 0.0f;
+	}
+
+	/** The phase that health {@code health} falls in: above the first hitch is phase 1, and so on (a hitch itself is the phase below). */
+	public int phaseFor(float health) {
+		int phase = 1;
+		while (phase < PHASES && health <= this.hitchHealth(phase)) {
+			phase++;
+		}
+		return phase;
+	}
+
+	/**
+	 * Sets the phase (1 to {@link #PHASES}); with {@code atTop}, health too, to the top of that phase
+	 * (full for phase 1, the hitch above it otherwise). For dev commands and tests.
+	 */
+	public void setPhase(int phase, boolean atTop) {
+		this.phase = MathHelper.clamp(phase, 1, PHASES);
+		if (atTop) {
+			this.setHealth(this.phase == 1 ? this.getMaxHealth() : this.hitchHealth(this.phase - 1));
+		}
+	}
+
+	/**
+	 * A hit never takes the Alpha past the next hitch: health stops there and the next phase starts.
+	 * Damage that ignores invulnerability (/kill, the void) isn't held back.
+	 */
+	@Override
+	protected void applyDamage(DamageSource source, float amount) {
+		super.applyDamage(source, amount);
+		if (this.getWorld().isClient || this.phase >= PHASES) {
+			return;
+		}
+		if (source.isIn(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			if (this.getHealth() > 0.0f) {
+				this.phase = Math.max(this.phase, this.phaseFor(this.getHealth()));
+			}
+			return;
+		}
+		float hitch = this.hitchHealth(this.phase);
+		if (this.phase == 1 && this.standingRequired() > 0) {
+			// Phase 1 ends when the pack is down, never from hitting the Alpha.
+			if (this.getHealth() < hitch + 0.5f) {
+				this.setHealth(hitch + 0.5f);
+			}
+			return;
+		}
+		if (this.getHealth() <= hitch) {
+			this.setHealth(hitch);
+			this.reachHitch();
+		}
+	}
+
+	/** The bar reached a hitch: the next phase starts. */
+	private void reachHitch() {
+		this.phase++;
+		if (this.getWorld() instanceof ServerWorld world) {
+			world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_WOLF_GROWL, SoundCategory.HOSTILE, 2.5f, 0.5f);
+			world.spawnParticles(ParticleTypes.SNOWFLAKE, this.getX(), this.getBodyY(0.5), this.getZ(), 40, 0.8, 0.5, 0.8, 0.08);
+		}
+		if (this.phase == 2) {
+			this.endPhaseOne();
+		} else if (this.phase == 3) {
+			this.endPhaseTwo();
+		}
+	}
+
+	// --- Phase 1: the pack ---
+
+	/** Awake and after someone. */
+	public boolean isFighting() {
+		return this.getTarget() != null && !this.getAction().isResting();
+	}
+
+	/** Where it holds in phase 1 (its bed, or where the fight started), or null outside a fight. */
+	@Nullable
+	public BlockPos post() {
+		return this.post;
+	}
+
+	/**
+	 * The wolves phase 1 has to bring down: every pack wolf it leads that isn't summoned, standing or
+	 * downed (the Alpha itself not included). Worked out once a tick.
+	 */
+	public List<PackWolfEntity> requiredWolves() {
+		long time = this.getWorld().getTime();
+		if (this.requiredCache == null || this.requiredCacheTime != time) {
+			this.requiredCache = this.getWorld().getEntitiesByClass(PackWolfEntity.class, this.getBoundingBox().expand(PACK_RANGE),
+					wolf -> wolf != this && wolf.isAlive() && !wolf.isScattering() && !wolf.isSummoned() && wolf.isInPackOf(this));
+			this.requiredCacheTime = time;
+		}
+		return this.requiredCache;
+	}
+
+	/** Required wolves still on their feet. */
+	public int standingRequired() {
+		return (int) this.requiredWolves().stream().filter(wolf -> !wolf.isDowned()).count();
+	}
+
+	/**
+	 * The most health the Alpha can have in phase 1: full with the whole pack standing, down to the first
+	 * hitch with all of it down, in even steps (each wolf down takes its share of the bar).
+	 */
+	public float phaseOneCeiling() {
+		List<PackWolfEntity> required = this.requiredWolves();
+		float hitch = this.hitchHealth(1);
+		if (required.isEmpty()) {
+			return hitch;
+		}
+		return hitch + (this.getMaxHealth() - hitch) * this.standingRequired() / required.size();
+	}
+
+	/** The pack's last few: they bite sooner and won't be stared down. */
+	public boolean isDesperate() {
+		int standing = this.phase == 1 ? this.standingRequired() : 0;
+		return standing > 0 && standing <= FrostboundConfig.get().alphaWolf.phaseOne.lastWolves;
+	}
+
+	/** One of its wolves went down: the pack is enraged, and it takes its turn, Pincer or Close the Ring role with it. */
+	void onWolfDowned(PackWolfEntity wolf) {
+		this.packCache = null;
+		this.requiredCache = null;
+		this.attackers.remove(wolf);
+		this.enrage(wolf);
+	}
+
+	/**
+	 * Phase 1 is over (the pack's down): the summoned vanish, and the intermission starts (the downed get
+	 * up one by one and take the ring; see {@link #tickIntermission} and PhaseTwoGoals.IntermissionGoal).
+	 */
+	private void endPhaseOne() {
+		this.rush = null;
+		this.vanishSummoned();
+		this.ringCenter = this.defaultRingCenter();
+		this.intermissionTotal = this.intermission = Math.max(1, ticks(FrostboundConfig.get().alphaWolf.phaseTwo.intermissionSeconds));
+		this.calling = false;
+		this.packCache = null;
+		this.requiredCache = null;
+		this.post = null;
+		this.moveCooldown = 40;
+		this.pincerCooldown = ticks(FrostboundConfig.get().alphaWolf.pincer.firstSeconds);
+		if (this.getWorld() instanceof ServerWorld world) {
+			// A long howl and a gong: the ring is being made.
+			world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_WOLF_HOWL, SoundCategory.HOSTILE, 4.0f, 0.45f);
+			world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.BLOCK_BELL_USE, SoundCategory.HOSTILE, 3.0f, 0.5f);
+			world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_RAVAGER_ROAR, SoundCategory.HOSTILE, 1.2f, 0.6f);
+		}
+		this.announce("entity.frostbound.alpha_wolf.duel.title", "entity.frostbound.alpha_wolf.duel.subtitle", Formatting.AQUA);
+		for (ServerPlayerEntity player : this.bossBar.getPlayers()) {
+			player.addStatusEffect(new StatusEffectInstance(StatusEffects.DARKNESS, 60, 0, false, false, false));
+		}
+	}
+
+	/** A title and subtitle on the screen of everyone shown the boss bar, for a new phase. */
+	void announce(String title, String subtitle, Formatting color) {
+		for (ServerPlayerEntity player : this.bossBar.getPlayers()) {
+			if (player.networkHandler == null) {
+				continue;
+			}
+			player.networkHandler.sendPacket(new TitleFadeS2CPacket(10, 60, 20));
+			player.networkHandler.sendPacket(new SubtitleS2CPacket(Text.translatable(subtitle).formatted(Formatting.GRAY)));
+			player.networkHandler.sendPacket(new TitleS2CPacket(Text.translatable(title).formatted(color, Formatting.BOLD)));
+		}
+	}
+
+	// --- Phase 2: the duel ---
+
+	/** The ring's centre in phase 2 (null otherwise). */
+	@Nullable
+	public Vec3d ringCenter() {
+		return this.ringCenter;
+	}
+
+	/** The den's middle for a den Alpha, else where it held in phase 1, else where it stands. */
+	private Vec3d defaultRingCenter() {
+		if (this.getDen() != null) {
+			return Vec3d.ofBottomCenter(this.getDen().up());
+		}
+		return this.post != null ? Vec3d.ofBottomCenter(this.post) : this.getPos();
+	}
+
+	public double ringRadius() {
+		return FrostboundConfig.get().alphaWolf.phaseTwo.ringRadius;
+	}
+
+	/** Getting the duel ready: nothing can be hurt, and nobody attacks. */
+	public boolean inIntermission() {
+		return this.phase == 2 && this.intermission > 0;
+	}
+
+	/** Ticks since the intermission started. */
+	public int intermissionElapsed() {
+		return this.intermissionTotal - this.intermission;
+	}
+
+	public int intermissionTotal() {
+		return this.intermissionTotal;
+	}
+
+	/** Phase 2: whether {@code entity} is inside the ring (always true outside phase 2). */
+	public boolean insideRing(LivingEntity entity) {
+		if (this.phase != 2 || this.ringCenter == null || entity == null) {
+			return true;
+		}
+		return PackTactics.horizontalSquaredDistance(entity.getPos(), this.ringCenter) <= Math.pow(this.ringRadius() + 0.5, 2);
+	}
+
+	/** In the duel and its target in the ring: the Alpha's moves are on. */
+	public boolean duelOn() {
+		return this.phase != 2 || (!this.inIntermission() && this.insideRing(this.getTarget()));
+	}
+
+	/**
+	 * Where ring wolf {@code wolf} stands: the ring's wolves spread evenly round it (in a fixed order), the
+	 * whole ring turning slowly, each wolf pacing its own stretch ({@code guardPace}).
+	 */
+	public Vec3d ringGuardPoint(PackWolfEntity wolf) {
+		Vec3d center = this.ringCenter != null ? this.ringCenter : this.getPos();
+		List<PackWolfEntity> guards = new ArrayList<>(this.requiredWolves().stream().filter(w -> !w.isDowned()).toList());
+		guards.sort(java.util.Comparator.comparingInt(PackWolfEntity::getId));
+		int index = Math.max(0, guards.indexOf(wolf));
+		double gap = Math.PI * 2.0 / Math.max(1, guards.size());
+		// Pacing its stretch of the ring, back and forth, out of step with its neighbours.
+		double swing = Math.min(FrostboundConfig.get().alphaWolf.phaseTwo.guardPace * gap, 2.5 / this.ringRadius());
+		double pace = Math.sin(this.getWorld().getTime() * (Math.PI * 2.0 / 200.0) + index * 1.7) * swing;
+		double angle = this.ringTurn + index * gap + pace;
+		return center.add(Math.cos(angle) * this.ringRadius(), 0.0, Math.sin(angle) * this.ringRadius());
+	}
+
+	/** Where it holds when it isn't attacking: its post in phase 1, the ring's middle in phase 2. */
+	@Nullable
+	public BlockPos holdPoint() {
+		if (this.phase == 2 && this.ringCenter != null) {
+			return BlockPos.ofFloored(this.ringCenter);
+		}
+		return this.post;
+	}
+
+	/** The top of its current phase: health can't climb past it (phase 1 follows the pack, see {@link #phaseOneCeiling}). */
+	public float phaseTop() {
+		return switch (this.phase) {
+			case 1 -> this.phaseOneCeiling();
+			case 2 -> this.hitchHealth(1);
+			default -> this.hitchHealth(2);
+		};
+	}
+
+	@Override
+	protected float regenCap() {
+		return Math.min(this.getMaxHealth(), this.phaseTop());
+	}
+
+	@Override
+	protected float regenPerSecond() {
+		return (float) FrostboundConfig.get().alphaWolf.regen.alphaPerSecond;
+	}
+
+	/** Whether its target has held a shield up in the last {@code ticks}. */
+	public boolean targetBlockedWithin(int ticks) {
+		return this.age - this.targetBlockedAge <= ticks;
+	}
+
+	/** Takes the pack's Shield Rip for one bite; false if it's not ready. */
+	public boolean claimShieldRip() {
+		if (this.shieldRipCooldown > 0) {
+			return false;
+		}
+		this.shieldRipCooldown = ticks(FrostboundConfig.get().alphaWolf.shieldRip.cooldownSeconds);
+		return true;
+	}
+
+	public int maulCooldown() {
+		return this.maulCooldown;
+	}
+
+	public void setMaulCooldown(int ticks) {
+		this.maulCooldown = ticks;
+	}
+
+	public int prowlCooldown() {
+		return this.prowlCooldown;
+	}
+
+	public void setProwlCooldown(int ticks) {
+		this.prowlCooldown = ticks;
+	}
+
+	public void setShieldRipCooldown(int ticks) {
+		this.shieldRipCooldown = ticks;
+	}
+
+	/**
+	 * Jumps to the start of phase {@code phase} (health at its top), the way the fight would get there:
+	 * phase 2 forms the ring (with the intermission if {@code intermission}, the pack getting up during it;
+	 * without, everyone up at once), phase 3 breaks it. For tests and the dev arena.
+	 */
+	public void jumpToPhase(int phase, boolean intermission) {
+		this.setPhase(phase, true);
+		this.rush = null;
+		this.calling = false;
+		if (this.phase >= 2) {
+			this.vanishSummoned();
+		}
+		this.siphoning = false;
+		this.drainTarget = null;
+		this.feedingRoar = 0;
+		if (this.phase >= 2) {
+			this.ringCenter = this.defaultRingCenter();
+			this.intermissionTotal = this.intermission = this.phase == 2 && intermission
+					? Math.max(1, ticks(FrostboundConfig.get().alphaWolf.phaseTwo.intermissionSeconds)) : 0;
+		} else {
+			this.ringCenter = null;
+			this.intermission = 0;
+		}
+		if (this.phase != 2 || !intermission) {
+			for (PackWolfEntity wolf : List.copyOf(this.requiredWolves())) {
+				wolf.getUp(this.getTarget());
+			}
+		}
+		this.packCache = null;
+		this.requiredCache = null;
+		if (this.phase == 3 && intermission) {
+			this.beginSiphon();
+		}
+	}
+
+	/** Ends the intermission now (tests and the dev arena). */
+	public void skipIntermission() {
+		if (this.intermission > 0) {
+			this.intermission = 1;
+		}
+	}
+
+	/**
+	 * The intermission's clock: the downed get up one by one from a second in, and the ring is drawn on
+	 * the ground so you can see where to stand. (The Alpha's own part is PhaseTwoGoals.IntermissionGoal.)
+	 */
+	private void tickIntermission() {
+		int elapsed = this.intermissionElapsed();
+		List<PackWolfEntity> downed = this.requiredWolves().stream().filter(PackWolfEntity::isDowned)
+				.sorted(java.util.Comparator.comparingInt(PackWolfEntity::getId)).toList();
+		if (!downed.isEmpty() && (this.intermission <= 1 || (elapsed >= 20 && (elapsed - 20) % 6 == 0))) {
+			for (PackWolfEntity wolf : this.intermission <= 1 ? downed : downed.subList(0, 1)) {
+				wolf.getUp(this.getTarget());
+				// Each one up with a howl and a burst of snow.
+				wolf.playSound(SoundEvents.ENTITY_WOLF_HOWL, 1.6f, 0.9f + this.random.nextFloat() * 0.3f);
+				if (this.getWorld() instanceof ServerWorld world) {
+					world.spawnParticles(ParticleTypes.SNOWFLAKE, wolf.getX(), wolf.getBodyY(0.5), wolf.getZ(), 24, 0.4, 0.4, 0.4, 0.08);
+					world.spawnParticles(ParticleTypes.CLOUD, wolf.getX(), wolf.getY() + 0.2, wolf.getZ(), 6, 0.3, 0.1, 0.3, 0.02);
+				}
+			}
+		}
+		if (elapsed <= 30 && elapsed % 2 == 0 && this.ringCenter != null && this.getWorld() instanceof ServerWorld world) {
+			// A wave of frost rolls out from the middle to where the ring will be.
+			double r = this.ringRadius() * elapsed / 30.0;
+			int points = Math.max(12, (int) (r * 5));
+			for (int i = 0; i < points; i++) {
+				double a = i * Math.PI * 2.0 / points;
+				world.spawnParticles(ParticleTypes.SNOWFLAKE, this.ringCenter.x + Math.cos(a) * r, this.ringCenter.y + 0.3,
+						this.ringCenter.z + Math.sin(a) * r, 1, 0.0, 0.05, 0.0, 0.01);
+			}
+		}
+		if (elapsed % 6 == 0) {
+			this.drawRing(RING_MARK, 72);
+		}
+		this.intermission--;
+	}
+
+	/** The duel: the ring turns, its edge shows now and then, and anyone outside it lets the Alpha heal. */
+	private void tickDuel(LivingEntity target) {
+		this.ringTurn += 0.004;
+		FrostboundConfig.PhaseTwo config = FrostboundConfig.get().alphaWolf.phaseTwo;
+		boolean outside = !this.insideRing(target);
+		this.outsideTicks = outside ? this.outsideTicks + 1 : 0;
+		if (this.outsideTicks > config.outsideGraceTicks) {
+			float top = this.hitchHealth(1);
+			if (this.getHealth() < top) {
+				this.setHealth(Math.min(top, this.getHealth() + (float) config.outsideHealPerSecond / 20.0f));
+			}
+			if (this.outsideTicks == config.outsideGraceTicks + 1) {
+				this.playSound(SoundEvents.ENTITY_WOLF_HOWL, 2.0f, 0.8f);
+				this.tellBarPlayers("entity.frostbound.alpha_wolf.outside_ring");
+			}
+			if (this.age % 10 == 0) {
+				this.drawRing(RING_OUTSIDE, 48);
+				if (this.getWorld() instanceof ServerWorld world) {
+					world.spawnParticles(ParticleTypes.HEART, this.getX(), this.getBodyY(1.0) + 0.3, this.getZ(), 1, 0.3, 0.1, 0.3, 0.0);
+				}
+			}
+		} else if (this.age % 20 == 0) {
+			this.drawRing(RING_MARK, 40);
+		}
+	}
+
+	private static final DustParticleEffect RING_MARK = new DustParticleEffect(new Vector3f(0.82f, 0.9f, 1.0f), 1.0f);
+	private static final DustParticleEffect RING_OUTSIDE = new DustParticleEffect(new Vector3f(0.85f, 0.1f, 0.08f), 1.3f);
+
+	/** Dots of {@code particle} round the ring's edge, on the ground. */
+	private void drawRing(DustParticleEffect particle, int points) {
+		if (this.ringCenter == null || !(this.getWorld() instanceof ServerWorld world)) {
+			return;
+		}
+		double r = this.ringRadius();
+		for (int i = 0; i < points; i++) {
+			double a = this.ringTurn + i * Math.PI * 2.0 / points;
+			double x = this.ringCenter.x + Math.cos(a) * r;
+			double z = this.ringCenter.z + Math.sin(a) * r;
+			int y = world.getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, MathHelper.floor(x), MathHelper.floor(z));
+			world.spawnParticles(particle, x, Math.min(y, this.ringCenter.y + 3) + 0.15, z, 1, 0.0, 0.0, 0.0, 0.0);
+		}
+	}
+
+	/** Phase 2 is over: the ring breaks and the pack fights again. */
+	private void endPhaseTwo() {
+		// (The ring's centre stays: the middle of the arena, for the Siphon and the Prowl.)
+		this.intermission = 0;
+		this.packCache = null;
+		this.requiredCache = null;
+		if (this.getWorld() instanceof ServerWorld world) {
+			world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_WOLF_HOWL, SoundCategory.HOSTILE, 4.0f, 0.4f);
+			world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.BLOCK_BELL_USE, SoundCategory.HOSTILE, 3.0f, 0.4f);
+		}
+		this.announce("entity.frostbound.alpha_wolf.last_stand.title", "entity.frostbound.alpha_wolf.last_stand.subtitle", Formatting.DARK_RED);
+		for (ServerPlayerEntity player : this.bossBar.getPlayers()) {
+			player.addStatusEffect(new StatusEffectInstance(StatusEffects.DARKNESS, 60, 0, false, false, false));
+		}
+		this.beginSiphon();
+	}
+
+	// --- Phase 3: the Siphon ---
+
+	/** Feeding on its pack right now (nothing hurts it meanwhile). */
+	public boolean isSiphoning() {
+		return this.siphoning;
+	}
+
+	/** Feeding, or roaring after it: still untouchable. */
+	public boolean isFeeding() {
+		return this.siphoning || this.feedingRoar > 0;
+	}
+
+	/** How many of its pack it has drained this fight. */
+	public int siphonStacks() {
+		return this.dataTracker.get(STACKS);
+	}
+
+	/** When it last fed (age), for the client's pulse. */
+	public int fedAge() {
+		return this.dataTracker.get(FED_AGE);
+	}
+
+	/** The wolf being drained right now, or null. */
+	@Nullable
+	public PackWolfEntity drainTarget() {
+		return this.drainTarget;
+	}
+
+	/** The pack kneels where it stands, ready to be called in. (With no pack left to feed on, straight into the last duel.) */
+	void beginSiphon() {
+		if (this.requiredWolves().isEmpty()) {
+			return;
+		}
+		this.siphoning = true;
+		this.siphonTicks = 0;
+		this.released = 0;
+		this.drainTarget = null;
+		this.drainTicks = 0;
+		this.feedingRoar = 0;
+		for (PackWolfEntity wolf : this.requiredWolves()) {
+			wolf.called = false;
+			wolf.setDrain(0.0f);
+			wolf.getNavigation().stop();
+		}
+	}
+
+	/**
+	 * The Siphon's clock: a wolf called in every {@code releaseIntervalSeconds} (it walks in and kneels,
+	 * see PhaseThreeGoals.CalledGoal); the one at its jaws drained over {@code drainTicks}, with a crimson
+	 * stream pouring from it and a heartbeat, until it crumbles; then the next. Over when the pack's all
+	 * gone (drained or killed), or after {@code maxSeconds} (any left scatter).
+	 */
+	private void tickSiphon() {
+		if (!(this.getWorld() instanceof ServerWorld world)) {
+			return;
+		}
+		FrostboundConfig.PhaseThree config = FrostboundConfig.get().alphaWolf.phaseThree;
+		this.siphonTicks++;
+		List<PackWolfEntity> pack = this.requiredWolves().stream().filter(w -> w.isAlive() && !w.isRemoved()).toList();
+		int due = ticks(config.firstReleaseSeconds) + this.released * ticks(config.releaseIntervalSeconds);
+		if (this.siphonTicks >= due) {
+			PackWolfEntity next = pack.stream().filter(w -> !w.called).min(java.util.Comparator.comparingInt(PackWolfEntity::getId)).orElse(null);
+			if (next != null) {
+				next.called = true;
+				this.released++;
+				next.playSound(SoundEvents.ENTITY_WOLF_WHINE, 1.2f, 0.7f);
+				this.playSound(SoundEvents.ENTITY_WOLF_GROWL, 2.0f, 0.4f);
+			}
+		}
+		if (this.drainTarget != null) {
+			PackWolfEntity wolf = this.drainTarget;
+			if (!wolf.isAlive() || wolf.isRemoved()) {
+				// Cut down at its jaws: the Alpha gets nothing from it.
+				world.spawnParticles(ParticleTypes.LARGE_SMOKE, this.getX(), this.getEyeY(), this.getZ(), 10, 0.3, 0.2, 0.3, 0.02);
+				this.playSound(SoundEvents.ENTITY_WOLF_GROWL, 2.0f, 0.8f);
+				this.drainTarget = null;
+			} else {
+				this.drainTicks++;
+				float drained = this.drainTicks / (float) Math.max(1, config.drainTicks);
+				wolf.setDrain(drained);
+				this.stream(world, wolf, drained);
+				if (this.drainTicks % 10 == 1) {
+					world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_WARDEN_HEARTBEAT, SoundCategory.HOSTILE, 2.5f, 0.8f + drained * 0.3f);
+				}
+				if (this.drainTicks >= config.drainTicks) {
+					this.crumble(world, wolf);
+					this.gainStack(world);
+					this.drainTarget = null;
+				}
+			}
+		}
+		if ((pack.isEmpty() && this.drainTarget == null) || this.siphonTicks > ticks(config.maxSeconds)) {
+			this.endSiphon(pack);
+		}
+	}
+
+	/** Called in, at its jaws, with nothing being drained: this one is next. */
+	boolean tryDrain(PackWolfEntity wolf) {
+		if (!this.siphoning || this.drainTarget != null) {
+			return false;
+		}
+		this.drainTarget = wolf;
+		this.drainTicks = 0;
+		wolf.setAction(WolfAction.SIPHONED);
+		wolf.playSound(SoundEvents.ENTITY_WOLF_WHINE, 1.4f, 0.6f);
+		this.playSound(SoundEvents.ENTITY_WOLF_GROWL, 2.4f, 0.35f);
+		return true;
+	}
+
+	/**
+	 * The drain itself, drawn on the server: two crimson strands twisting round each other from the wolf's
+	 * chest into the Alpha's jaws, narrowing as they go and crawling towards it; pale motes of life
+	 * drifting along them (fewer as it empties); and ash flaking off the wolf as its colour goes.
+	 */
+	private void stream(ServerWorld world, PackWolfEntity wolf, float drained) {
+		Vec3d from = wolf.getPos().add(0.0, wolf.getHeight() * 0.6, 0.0);
+		float yaw = this.headYaw * MathHelper.RADIANS_PER_DEGREE;
+		double scale = this.getScale();
+		Vec3d mouth = new Vec3d(this.getX() - MathHelper.sin(yaw) * 0.55 * scale, this.getEyeY() - 0.12 * scale,
+				this.getZ() + MathHelper.cos(yaw) * 0.55 * scale);
+		Vec3d axis = mouth.subtract(from);
+		if (axis.lengthSquared() < 1.0E-4) {
+			return;
+		}
+		Vec3d side = axis.crossProduct(new Vec3d(0.0, 1.0, 0.0));
+		side = side.lengthSquared() < 1.0E-4 ? new Vec3d(1.0, 0.0, 0.0) : side.normalize();
+		Vec3d up = side.crossProduct(axis).normalize();
+		int points = 9;
+		for (int strand = 0; strand < 2; strand++) {
+			for (int k = 0; k < points; k++) {
+				double u = (k / (double) points + this.siphonTicks * 0.045) % 1.0;
+				// Wide where it leaves the wolf, tightening into the jaws.
+				double radius = 0.26 * (1.0 - u) * (0.6 + 0.4 * Math.sin(u * Math.PI));
+				double turn = u * Math.PI * 4.0 + this.siphonTicks * 0.3 + strand * Math.PI;
+				Vec3d p = from.lerp(mouth, u).add(side.multiply(Math.cos(turn) * radius)).add(up.multiply(Math.sin(turn) * radius))
+						.add(0.0, Math.sin(u * Math.PI) * 0.3, 0.0);
+				world.spawnParticles(strand == 0 ? STREAM : STREAM_DARK, p.x, p.y, p.z, 1, 0.0, 0.0, 0.0, 0.0);
+			}
+		}
+		if (this.siphonTicks % 2 == 0 && this.random.nextFloat() < 1.0f - drained) {
+			double u = this.random.nextDouble();
+			Vec3d p = from.lerp(mouth, u).add(0.0, Math.sin(u * Math.PI) * 0.3, 0.0);
+			world.spawnParticles(LIFE, p.x, p.y, p.z, 1, 0.03, 0.03, 0.03, 0.0);
+		}
+		if (this.random.nextFloat() < drained * 0.8f) {
+			world.spawnParticles(ParticleTypes.WHITE_ASH, wolf.getX(), wolf.getBodyY(0.6), wolf.getZ(), 2, 0.3, 0.3, 0.3, 0.01);
+		}
+		if (this.siphonTicks % 6 == 0) {
+			world.spawnParticles(STREAM, mouth.x, mouth.y, mouth.z, 2, 0.08, 0.08, 0.08, 0.0);
+		}
+	}
+
+	/** Drained to nothing: the wolf crumbles into ash and snow. */
+	private void crumble(ServerWorld world, PackWolfEntity wolf) {
+		double x = wolf.getX();
+		double y = wolf.getBodyY(0.5);
+		double z = wolf.getZ();
+		world.spawnParticles(new BlockStateParticleEffect(ParticleTypes.BLOCK, net.minecraft.block.Blocks.SNOW_BLOCK.getDefaultState()),
+				x, y, z, 40, 0.35, 0.3, 0.35, 0.1);
+		world.spawnParticles(ParticleTypes.WHITE_ASH, x, y, z, 60, 0.45, 0.4, 0.45, 0.03);
+		world.spawnParticles(ParticleTypes.ASH, x, y, z, 30, 0.4, 0.3, 0.4, 0.02);
+		world.spawnParticles(ParticleTypes.SNOWFLAKE, x, y, z, 20, 0.3, 0.3, 0.3, 0.05);
+		world.playSound(null, x, y, z, SoundEvents.BLOCK_POWDER_SNOW_BREAK, SoundCategory.HOSTILE, 1.6f, 0.6f);
+		world.playSound(null, x, y, z, SoundEvents.BLOCK_SOUL_SAND_BREAK, SoundCategory.HOSTILE, 1.2f, 0.5f);
+		world.playSound(null, x, y, z, SoundEvents.ENTITY_WOLF_WHINE, SoundCategory.HOSTILE, 1.0f, 0.5f);
+		wolf.discard();
+		this.requiredCache = null;
+		this.packCache = null;
+	}
+
+	/** Fed: one more stack. It rears back and swells, its heart thumping, and the crimson in it burns brighter. */
+	private void gainStack(ServerWorld world) {
+		this.dataTracker.set(STACKS, this.siphonStacks() + 1);
+		this.dataTracker.set(FED_AGE, this.age);
+		this.applyStacks();
+		world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_WARDEN_HEARTBEAT, SoundCategory.HOSTILE, 4.0f, 0.6f);
+		world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_WOLF_GROWL, SoundCategory.HOSTILE, 3.0f, 0.35f);
+		world.spawnParticles(STREAM, this.getX(), this.getBodyY(0.6), this.getZ(), 30, 0.6, 0.5, 0.6, 0.0);
+		AlphaGoals.ring(world, STREAM_DARK, this.getPos(), 1.6, 24, this.age * 0.1);
+	}
+
+	/** Its stacks' size, bite and speed (attribute modifiers), redone whenever they change. */
+	private void applyStacks() {
+		FrostboundConfig.PhaseThree config = FrostboundConfig.get().alphaWolf.phaseThree;
+		int stacks = this.siphonStacks();
+		this.stackModifier(EntityAttributes.GENERIC_SCALE, STACK_SCALE, config.stackScale * stacks, EntityAttributeModifier.Operation.ADD_MULTIPLIED_BASE);
+		this.stackModifier(EntityAttributes.GENERIC_ATTACK_DAMAGE, STACK_DAMAGE, config.stackDamage * stacks, EntityAttributeModifier.Operation.ADD_VALUE);
+		this.stackModifier(EntityAttributes.GENERIC_MOVEMENT_SPEED, STACK_SPEED, config.stackSpeed * stacks, EntityAttributeModifier.Operation.ADD_MULTIPLIED_BASE);
+	}
+
+	private void stackModifier(net.minecraft.registry.entry.RegistryEntry<net.minecraft.entity.attribute.EntityAttribute> attribute, Identifier id,
+			double amount, EntityAttributeModifier.Operation operation) {
+		EntityAttributeInstance instance = this.getAttributeInstance(attribute);
+		if (instance == null) {
+			return;
+		}
+		instance.removeModifier(id);
+		if (amount != 0.0) {
+			instance.addPersistentModifier(new EntityAttributeModifier(id, amount, operation));
+		}
+	}
+
+	/** How much harder its big moves hit for what it has fed on (1 with no stacks). */
+	public float hitMultiplier() {
+		return (float) (1.0 + FrostboundConfig.get().alphaWolf.phaseThree.stackHitShare * this.siphonStacks());
+	}
+
+	/** Sets its stacks directly (tests and the dev arena). */
+	public void setSiphonStacks(int stacks) {
+		this.dataTracker.set(STACKS, Math.max(0, stacks));
+		this.applyStacks();
+	}
+
+	/** The pack's all gone (or time's up: the rest scatter). It rises from the last of them and roars. */
+	private void endSiphon(List<PackWolfEntity> left) {
+		this.siphoning = false;
+		this.drainTarget = null;
+		this.feedingRoar = PhaseThreeGoals.SiphonGoal.ROAR_TICKS;
+		for (PackWolfEntity wolf : left) {
+			if (wolf.isAlive() && !wolf.isRemoved()) {
+				wolf.setDrain(0.0f);
+				wolf.scatter();
+			}
+		}
+		this.requiredCache = null;
+		this.packCache = null;
+		this.moveCooldown = Math.max(this.moveCooldown, 20);
+		this.maulCooldown = Math.max(this.maulCooldown, 30);
+		for (ServerPlayerEntity player : this.bossBar.getPlayers()) {
+			player.sendMessage(Text.translatable("entity.frostbound.alpha_wolf.fed", this.siphonStacks()).formatted(Formatting.DARK_RED), true);
+		}
+	}
+
+	/** Every summoned wolf in the pack goes, in a puff of snow. */
+	void vanishSummoned() {
+		for (PackWolfEntity wolf : List.copyOf(this.getPack())) {
+			if (wolf.isSummoned()) {
+				wolf.vanish();
+			}
+		}
+		this.packCache = null;
+	}
+
+	/** Sends {@code key} (translated, grey) to the action bar of everyone shown the boss bar. */
+	void tellBarPlayers(String key) {
+		for (ServerPlayerEntity player : this.bossBar.getPlayers()) {
+			player.sendMessage(Text.translatable(key).formatted(Formatting.GRAY), true);
+		}
+	}
+
+	/** Takes the pack's Hamstring for one wolf; false while one is latched on or it's not ready (phase 1 only). */
+	public boolean claimHamstring() {
+		if (this.phase != 1 || this.hamstringActive || this.hamstringCooldown > 0) {
+			return false;
+		}
+		this.hamstringActive = true;
+		this.hamstringCooldown = ticks(FrostboundConfig.get().alphaWolf.phaseOne.hamstringCooldownSeconds);
+		return true;
+	}
+
+	/** The latched wolf let go (or never caught hold). */
+	public void releaseHamstring() {
+		this.hamstringActive = false;
+	}
+
+	/** A wolf caught hold: the next wolf is sent in straight away. */
+	void onHamstring(PackWolfEntity holder) {
+		LivingEntity prey = holder.getTarget();
+		for (PackWolfEntity wolf : this.getPack()) {
+			if (wolf != this && wolf != holder && wolf.getTarget() == prey) {
+				wolf.lungeCooldown = Math.min(wolf.lungeCooldown, 6);
+			}
+		}
+	}
+
+	public int hamstringCooldown() {
+		return this.hamstringCooldown;
+	}
+
+	public void setHamstringCooldown(int ticks) {
+		this.hamstringCooldown = ticks;
+	}
+
+	// --- Close the Ring ---
+
+	/** Close the Ring under way: the prey, the wolves sent in, where the ring is closing (locked near the end), and ticks since the order. */
+	public static final class RingRush {
+		public final LivingEntity prey;
+		public final List<PackWolfEntity> wolves;
+		public Vec3d center;
+		/** How far out the ring started (the wolves' average distance). */
+		public final double startRadius;
+		int ticks;
+		/** Whether the leap has landed yet, and whether it caught the prey. */
+		public boolean landed;
+		public boolean hit;
+
+		RingRush(LivingEntity prey, List<PackWolfEntity> wolves) {
+			this.prey = prey;
+			this.wolves = List.copyOf(wolves);
+			this.center = prey.getPos();
+			this.startRadius = wolves.stream().mapToDouble(w -> Math.sqrt(PackTactics.horizontalSquaredDistance(w.getPos(), prey.getPos())))
+					.average().orElse(5.0);
+		}
+
+		public int ticks() {
+			return this.ticks;
+		}
+
+		/** Where wolf {@code wolf} lands: just short of the centre on its own side. */
+		public Vec3d landingFor(PackWolfEntity wolf) {
+			Vec3d side = new Vec3d(wolf.getX() - this.center.x, 0.0, wolf.getZ() - this.center.z);
+			return side.lengthSquared() < 1.0E-6 ? this.center : this.center.add(side.normalize().multiply(0.7));
+		}
+
+		/** Ticks in the air: every wolf takes the same, so they land together. */
+		public static final int AIR_TICKS = 10;
+	}
+
+	@Nullable
+	public RingRush rush() {
+		return this.rush;
+	}
+
+	/** Which of Close the Ring's wolves {@code wolf} is, or -1. */
+	public int rushRole(PackWolfEntity wolf) {
+		return this.rush == null ? -1 : this.rush.wolves.indexOf(wolf);
+	}
+
+	/**
+	 * The wolves to send at {@code prey}: every standing wolf round it (2.5–9 blocks, about level, on the
+	 * ground, in sight, not mid-bite or in a Pincer); null if fewer than {@code ringMinWolves}.
+	 */
+	@Nullable
+	List<PackWolfEntity> ringWolves(LivingEntity prey) {
+		List<PackWolfEntity> wolves = new ArrayList<>();
+		for (PackWolfEntity wolf : this.getPack()) {
+			WolfAction action = wolf.getAction();
+			double distance = Math.sqrt(PackTactics.horizontalSquaredDistance(wolf.getPos(), prey.getPos()));
+			if (wolf != this && !wolf.lunging && wolf.isOnGround() && wolf.getTarget() == prey && this.pincerRole(wolf) < 0 && this.isAssault(wolf)
+					&& action != WolfAction.LATCHED && !action.isResting()
+					&& distance >= 2.5 && distance <= 9.0 && Math.abs(wolf.getY() - prey.getY()) < 2.5 && wolf.canSee(prey)) {
+				wolves.add(wolf);
+			}
+		}
+		return wolves.size() >= FrostboundConfig.get().alphaWolf.phaseOne.ringMinWolves ? wolves : null;
+	}
+
+	void beginRush(LivingEntity prey, List<PackWolfEntity> wolves) {
+		this.rush = new RingRush(prey, wolves);
+	}
+
+	void endRush() {
+		this.rush = null;
+		this.ringCooldown = ticks(FrostboundConfig.get().alphaWolf.phaseOne.ringIntervalSeconds) + this.random.nextInt(30);
+	}
+
+	public int ringCooldown() {
+		return this.ringCooldown;
+	}
+
+	public void setRingCooldown(int ticks) {
+		this.ringCooldown = ticks;
+	}
+
+	public int rebuffCooldown() {
+		return this.rebuffCooldown;
 	}
 
 	// --- Bloodied ---
@@ -703,7 +1683,12 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	/** Ticks until the next big move, and picks it: once Bloodied, a Charge 60% of the time. */
 	int moveInterval() {
 		FrostboundConfig.AlphaWolfOptions c = FrostboundConfig.get().alphaWolf;
-		this.nextMoveIsCharge = this.isBloodied() && this.random.nextFloat() < 0.6f;
+		float charge = this.isBloodied() ? 0.6f : this.phase >= 2 ? (float) c.phaseTwo.chargeChance : 0.0f;
+		this.nextMoveIsCharge = this.random.nextFloat() < charge;
+		if (this.phase >= 2) {
+			double fed = Math.max(0.6, 1.0 - c.phaseThree.stackInterval * this.siphonStacks());
+			return (int) (ticks(this.isBloodied() ? c.phaseTwo.bloodiedMoveIntervalSeconds : c.phaseTwo.moveIntervalSeconds) * fed) + this.random.nextInt(10);
+		}
 		return ticks(this.isBloodied() ? c.bloodiedMoveIntervalSeconds : c.moveIntervalSeconds) + this.random.nextInt(20);
 	}
 
@@ -726,8 +1711,8 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		if (this.getAction() == WolfAction.HOWLING) {
 			this.setAction(WolfAction.NONE);
 		}
-		FrostboundConfig.CallOfThePack config = FrostboundConfig.get().alphaWolf.callOfThePack;
-		this.callCooldown = ticks(answered ? config.intervalSeconds : config.interruptedRetrySeconds);
+		FrostboundConfig.PhaseOne options = FrostboundConfig.get().alphaWolf.phaseOne;
+		this.callCooldown = ticks(answered ? options.howlIntervalSeconds : options.interruptedRetrySeconds);
 		if (!answered && this.callInterrupted && this.getWorld() instanceof ServerWorld world) {
 			world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_WOLF_HURT, SoundCategory.HOSTILE, 2.0f, 1.5f);
 			world.spawnParticles(ParticleTypes.CRIT, this.getX(), this.getBodyY(0.8), this.getZ(), 20, 0.5, 0.4, 0.5, 0.3);
@@ -741,41 +1726,45 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		return this.calling;
 	}
 
-	/**
-	 * The pack answers the howl: every living wolf heals {@code healPerWolf} for each wolf alive (counted
-	 * before the reinforcements arrive), then up to {@code wolvesPerCall} wolves join, never past
-	 * {@code maxPackSize} alive or the fight's {@code maxReinforcements}. Returns how many joined.
-	 */
+	/** Ticks the howl takes before the pack answers (long enough to get to the dais). */
+	int howlWindupTicks() {
+		return Math.max(1, ticks(FrostboundConfig.get().alphaWolf.phaseOne.howlWindupSeconds));
+	}
+
+	/** The pack answers the howl (phase 1; see {@link #answerHowl}). Returns how many summoned wolves joined. */
 	public int answerCall() {
 		if (!(this.getWorld() instanceof ServerWorld world)) {
 			return 0;
 		}
-		FrostboundConfig.AlphaWolfOptions config = FrostboundConfig.get().alphaWolf;
 		this.packCache = null;
-		List<PackWolfEntity> pack = List.copyOf(this.getPack());
-		float heal = (float) (config.callOfThePack.healPerWolf * pack.size());
+		return this.answerHowl(world, List.copyOf(this.getPack()), FrostboundConfig.get().alphaWolf.phaseOne);
+	}
+
+	/**
+	 * Phase 1's answer: every standing wolf but the Alpha heals {@code healPerWolf} for each wolf standing,
+	 * and up to {@code wolvesPerHowl} summoned wolves join (never more than {@code maxSummoned} alive).
+	 */
+	private int answerHowl(ServerWorld world, List<PackWolfEntity> pack, FrostboundConfig.PhaseOne config) {
+		float heal = (float) (config.healPerWolf * pack.size());
+		int summoned = 0;
 		for (PackWolfEntity wolf : pack) {
+			if (wolf == this) {
+				continue;
+			}
+			if (wolf.isSummoned()) {
+				summoned++;
+			}
 			wolf.heal(heal);
 			world.spawnParticles(ParticleTypes.HEART, wolf.getX(), wolf.getBodyY(1.0) + 0.2, wolf.getZ(), 2, 0.3, 0.1, 0.3, 0.0);
 		}
-		int count = Math.max(0, Math.min(config.callOfThePack.wolvesPerCall,
-				Math.min(config.maxPackSize - pack.size(), this.reinforcementsLeft)));
+		int count = Math.max(0, Math.min(config.wolvesPerHowl, config.maxSummoned - summoned));
 		int joined = 0;
 		for (int i = 0; i < count; i++) {
-			if (this.spawnMember(true) != null) {
+			if (this.spawnMember(true, true) != null) {
 				joined++;
 			}
 		}
-		this.reinforcementsLeft -= joined;
 		return joined;
-	}
-
-	public int reinforcementsLeft() {
-		return this.reinforcementsLeft;
-	}
-
-	public void setReinforcementsLeft(int wolves) {
-		this.reinforcementsLeft = wolves;
 	}
 
 	/** Ticks of fighting left before the next howl. */
@@ -804,14 +1793,32 @@ public class AlphaWolfEntity extends PackWolfEntity {
 
 	@Override
 	public boolean damage(DamageSource source, float amount) {
+		FrostboundConfig.AlphaWolfOptions config = FrostboundConfig.get().alphaWolf;
+		if (!this.getWorld().isClient && !source.isIn(DamageTypeTags.BYPASSES_INVULNERABILITY)
+				&& (this.inIntermission() || this.isFeeding() || (this.phase == 2 && source.isIn(DamageTypeTags.IS_PROJECTILE)))) {
+			// Not yet (the duel hasn't started), feeding on its pack, or an arrow in the duel: it glances off.
+			if (this.getWorld() instanceof ServerWorld world && source.getAttacker() != null) {
+				world.spawnParticles(ParticleTypes.CRIT, this.getX(), this.getBodyY(0.6), this.getZ(), 8, 0.3, 0.3, 0.3, 0.2);
+				world.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, 1.0f, 0.8f);
+			}
+			return false;
+		}
 		if (this.getAction() == WolfAction.STUNNED && !this.getWorld().isClient) {
-			amount *= (float) FrostboundConfig.get().alphaWolf.charge.stunnedDamageMultiplier;
+			amount *= (float) config.charge.stunnedDamageMultiplier;
+		}
+		// What the hit was worth before phase 1's cut: that's what breaks off a howl.
+		float raw = amount;
+		if (!this.getWorld().isClient && !source.isIn(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			// Phase 1: barely scratched (the pack is the fight). From phase 2: its hide is up.
+			amount *= (float) (this.phase == 1 ? config.phaseOne.alphaDamageTaken
+					: this.phase == 2 ? config.phaseTwo.duelDamageTaken
+					: Math.max(config.phaseThree.minDamageTaken, config.phaseTwo.duelDamageTaken - config.phaseThree.stackToughness * this.siphonStacks()));
 		}
 		boolean hurt = super.damage(source, amount);
 		if (hurt && !this.getWorld().isClient) {
 			if (this.calling) {
-				this.callDamage += amount;
-				if (this.callDamage >= FrostboundConfig.get().alphaWolf.callOfThePack.interruptDamage) {
+				this.callDamage += raw;
+				if (this.callDamage >= config.phaseOne.howlInterruptDamage) {
 					this.callInterrupted = true;
 				}
 			}
@@ -829,6 +1836,19 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	@Override
 	public void tickMovement() {
 		super.tickMovement();
+		// Fed on its pack: crimson embers rising off it, and red mist on its breath.
+		int stacks = this.siphonStacks();
+		if (this.getWorld().isClient && stacks > 0 && !this.getAction().isResting()) {
+			if (this.random.nextFloat() < 0.08f * Math.min(stacks, 8)) {
+				this.getWorld().addParticle(STREAM, this.getParticleX(0.7), this.getRandomBodyY(), this.getParticleZ(0.7), 0.0, 0.0, 0.0);
+			}
+			if (this.age % 7 == 0) {
+				float yaw = this.headYaw * MathHelper.RADIANS_PER_DEGREE;
+				double f = 0.6 * this.getScale();
+				this.getWorld().addParticle(STREAM_DARK, this.getX() - MathHelper.sin(yaw) * f, this.getEyeY() - 0.15 * this.getScale(),
+						this.getZ() + MathHelper.cos(yaw) * f, 0.0, 0.0, 0.0);
+			}
+		}
 		// Bloodied: embers drift up from its burning eyes.
 		if (this.getWorld().isClient && this.isBloodied() && !this.getAction().isResting() && this.random.nextFloat() < 0.45f) {
 			float yaw = this.headYaw * MathHelper.RADIANS_PER_DEGREE;
@@ -868,9 +1888,67 @@ public class AlphaWolfEntity extends PackWolfEntity {
 				if (this.pincerCooldown > 0 && !this.isPerformingMove()) {
 					this.pincerCooldown--;
 				}
+				if (this.ringCooldown > 0 && !this.isPerformingMove()) {
+					this.ringCooldown--;
+				}
+				if (this.hamstringCooldown > 0) {
+					this.hamstringCooldown--;
+				}
+				if (this.rebuffCooldown > 0) {
+					this.rebuffCooldown--;
+				}
+				if (this.maulCooldown > 0) {
+					this.maulCooldown--;
+				}
+				if (this.prowlCooldown > 0 && !this.isPerformingMove()) {
+					this.prowlCooldown--;
+				}
+				if (this.shieldRipCooldown > 0) {
+					this.shieldRipCooldown--;
+				}
+				if (target instanceof PlayerEntity player && player.isBlocking()) {
+					this.targetBlockedAge = this.age;
+				}
+				if (this.phase == 2 && this.ringCenter != null && !this.inIntermission()) {
+					this.tickDuel(target);
+				}
+				double range = FrostboundConfig.get().alphaWolf.phaseOne.rebuffRange;
+				this.crowdedTicks = this.phase == 1 && this.squaredDistanceTo(target) <= range * range ? this.crowdedTicks + 1 : 0;
+				if (this.phase == 1) {
+					this.tickPhaseOne();
+				}
+			}
+			if (target == null && this.calmTicks == 40 && this.phase == 1) {
+				// The fight's over: the summoned go (the downed get up by themselves).
+				this.vanishSummoned();
+				this.hamstringActive = false;
+			}
+			if (target == null && this.calmTicks == 40 && this.phase == 2) {
+				// The duel's over without a winner: the ring breaks up (a new fight forms it again).
+				this.ringCenter = null;
+				this.intermission = 0;
+			}
+			if (this.inIntermission()) {
+				this.tickIntermission();
+			}
+			if (this.phase == 3 && this.siphoning) {
+				this.tickSiphon();
 			}
 		}
 		this.tickBossBar(action);
+	}
+
+	/** Phase 1: the bar follows the pack (see {@link #phaseOneCeiling}), and the last wolf down starts phase 2. */
+	private void tickPhaseOne() {
+		if (this.standingRequired() == 0) {
+			this.setHealth(this.hitchHealth(1));
+			this.reachHitch();
+			return;
+		}
+		float ceiling = this.phaseOneCeiling();
+		if (this.getHealth() > ceiling) {
+			this.setHealth(ceiling);
+		}
 	}
 
 	private void tickBossBar(WolfAction action) {
@@ -879,7 +1957,17 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		this.barFill = this.barFill < health ? Math.min(health, this.barFill + 0.05f) : health;
 		this.bossBar.setPercent(this.barFill);
 		if (this.age % 10 == 0) {
-			this.bossBar.setName(Text.translatable("entity.frostbound.alpha_wolf.bar", this.getDisplayName(), this.packSize()));
+			// The bar says which phase it is: the pack still standing, the duel, then the pack again.
+			Text name = switch (this.phase) {
+				case 1 -> Text.translatable("entity.frostbound.alpha_wolf.bar.pack", this.getDisplayName(), this.standingRequired(),
+						this.requiredWolves().size());
+				case 2 -> Text.translatable("entity.frostbound.alpha_wolf.bar.duel", this.getDisplayName());
+				default -> this.siphoning ? Text.translatable("entity.frostbound.alpha_wolf.bar.feeding", this.getDisplayName())
+						: Text.translatable("entity.frostbound.alpha_wolf.bar.last_stand", this.getDisplayName());
+			};
+			this.bossBar.setName(name);
+			this.bossBar.setColor(this.isBloodied() ? BossBar.Color.RED
+					: this.phase == 2 ? BossBar.Color.BLUE : this.phase == 3 ? BossBar.Color.PURPLE : BossBar.Color.WHITE);
 			if (action == WolfAction.SLEEPING) {
 				this.bossBar.clearPlayers();
 			} else {
@@ -895,7 +1983,10 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		double range = BAR_RANGE * BAR_RANGE;
 		for (ServerPlayerEntity player : world.getPlayers()) {
 			if (player.isAlive() && !player.isSpectator() && player.squaredDistanceTo(this) <= range) {
-				this.bossBar.addPlayer(player);
+				if (!this.bossBar.getPlayers().contains(player)) {
+					this.bossBar.addPlayer(player);
+					AlphaBar.sendHitches(player, this.bossBar.getUuid(), FrostboundConfig.get().alphaWolf.phaseHitches);
+				}
 			} else {
 				this.bossBar.removePlayer(player);
 			}
@@ -997,8 +2088,9 @@ public class AlphaWolfEntity extends PackWolfEntity {
 	public void writeCustomDataToNbt(NbtCompound nbt) {
 		super.writeCustomDataToNbt(nbt);
 		nbt.putInt("FrostboundCallCooldown", this.callCooldown);
-		nbt.putInt("FrostboundReinforcements", this.reinforcementsLeft);
 		nbt.putBoolean("FrostboundBloodied", this.isBloodied());
+		nbt.putInt("FrostboundPhase", this.phase);
+		nbt.putInt("FrostboundSiphonStacks", this.siphonStacks());
 	}
 
 	@Override
@@ -1007,9 +2099,11 @@ public class AlphaWolfEntity extends PackWolfEntity {
 		if (nbt.contains("FrostboundCallCooldown")) {
 			this.callCooldown = nbt.getInt("FrostboundCallCooldown");
 		}
-		if (nbt.contains("FrostboundReinforcements")) {
-			this.reinforcementsLeft = MathHelper.clamp(nbt.getInt("FrostboundReinforcements"), 0,
-					FrostboundConfig.get().alphaWolf.callOfThePack.maxReinforcements);
+		if (nbt.contains("FrostboundPhase")) {
+			this.phase = MathHelper.clamp(nbt.getInt("FrostboundPhase"), 1, PHASES);
+		}
+		if (nbt.contains("FrostboundSiphonStacks")) {
+			this.setSiphonStacks(nbt.getInt("FrostboundSiphonStacks"));
 		}
 		if (nbt.getBoolean("FrostboundBloodied")) {
 			this.setBloodied(true);

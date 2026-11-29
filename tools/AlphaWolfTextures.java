@@ -19,7 +19,8 @@ import java.util.zip.ZipFile;
  *
  *  - textures/entity/wolf_sleeping/*.png: every vanilla wolf coat with its eyes closed, for den wolves asleep.
  *  - textures/entity/alpha_wolf*.png: the Alpha's coat (the black wolf with a frost-tipped ruff and a
- *    scar over one eye), angry and asleep.
+ *    scar over one eye), angry and asleep; and alpha_wolf_veins.png, the crimson veins that glow through
+ *    its coat in phase 3 as it feeds on its pack (drawn full-bright over the coat, brighter per wolf).
  *  - the Alpha Hide armour layers and the item icons (Alpha Hide, the four armour pieces, the
  *    Mark of the Pack and the Wolf Tooth), drawn here pixel by pixel so they share one palette.
  *
@@ -44,6 +45,7 @@ public class AlphaWolfTextures {
 			BufferedImage blackAngry = read(jar, "assets/minecraft/textures/entity/wolf/wolf_black_angry.png");
 			write(alphaCoat(blackAngry), "entity/alpha_wolf.png");
 			write(closeEyes(alphaCoat(black)), "entity/alpha_wolf_sleeping.png");
+			write(siphonVeins(alphaCoat(blackAngry)), "entity/alpha_wolf_veins.png");
 		}
 		ArmorArt.generate();
 		System.out.println("done");
@@ -86,6 +88,77 @@ public class AlphaWolfTextures {
 		// The scar: across the brow and cheek of the right eye (x 8–9), not through it.
 		for (int[] p : new int[][] {{9, 4}, {8, 5}, {9, 7}, {9, 8}}) {
 			out.setRGB(p[0], p[1], 0xFF9C8F94);
+		}
+		return out;
+	}
+
+	/**
+	 * Siphon veins: glowing crimson cracks branching over the Alpha's coat, as if the stolen life burns
+	 * under the fur. Transparent everywhere else; drawn as an emissive layer, so the bright core reads as
+	 * light and the dark edge as a glow fading out. Thickest over the chest, shoulders and flanks, thinner
+	 * down the legs and tail, a few up the cheeks (never across the eyes, row 6 of the face).
+	 */
+	static BufferedImage siphonVeins(BufferedImage coat) {
+		BufferedImage out = new BufferedImage(coat.getWidth(), coat.getHeight(), BufferedImage.TYPE_INT_ARGB);
+		Random random = new Random(3301);
+		// x, y, width, height, how many veins start there (the wolf model's UV islands).
+		int[][] regions = {
+				{18, 14, 24, 15, 9}, // body
+				{21, 0, 30, 13, 9},  // the ruff / upper body
+				{0, 18, 8, 10, 4},   // legs
+				{9, 18, 8, 10, 2},   // tail
+				{0, 0, 20, 10, 3},   // head
+		};
+		int core = 0xFFFF4636;
+		int mid = 0xFFC0182A;
+		int edge = 0xFF5C0812;
+		for (int[] r : regions) {
+			for (int n = 0; n < r[4]; n++) {
+				int x = r[0] + random.nextInt(r[2]);
+				int y = r[1] + random.nextInt(r[3]);
+				int dir = random.nextInt(4);
+				int length = 4 + random.nextInt(r[2] > 10 ? 9 : 5);
+				for (int step = 0; step < length; step++) {
+					if (x < r[0] || x >= r[0] + r[2] || y < r[1] || y >= r[1] + r[3]) {
+						break;
+					}
+					boolean eyes = r[1] == 0 && r[0] == 0 && y == 6;
+					if (!eyes && ((coat.getRGB(x, y) >>> 24) > 0)) {
+						// Bright where it starts, dimming as it runs out.
+						int color = step < length / 3 ? core : step < length * 2 / 3 ? mid : edge;
+						if (((out.getRGB(x, y) >>> 24) == 0) || color == core) {
+							out.setRGB(x, y, color);
+						}
+						// A faint halo beside the bright part.
+						if (step < length / 2) {
+							int hx = x + (dir % 2 == 0 ? 0 : 1);
+							int hy = y + (dir % 2 == 0 ? 1 : 0);
+							if (hx < coat.getWidth() && hy < coat.getHeight() && (out.getRGB(hx, hy) >>> 24) == 0 && (coat.getRGB(hx, hy) >>> 24) > 0) {
+								out.setRGB(hx, hy, edge);
+							}
+						}
+					}
+					// Mostly straight on, sometimes turning, now and then forking off a short branch.
+					if (random.nextDouble() < 0.3) {
+						dir = (dir + (random.nextBoolean() ? 1 : 3)) % 4;
+					}
+					if (random.nextDouble() < 0.12) {
+						int bx = x;
+						int by = y;
+						int bdir = (dir + (random.nextBoolean() ? 1 : 3)) % 4;
+						for (int b = 0; b < 2 + random.nextInt(3); b++) {
+							bx += bdir == 0 ? 1 : bdir == 2 ? -1 : 0;
+							by += bdir == 1 ? 1 : bdir == 3 ? -1 : 0;
+							if (bx >= r[0] && bx < r[0] + r[2] && by >= r[1] && by < r[1] + r[3] && (coat.getRGB(bx, by) >>> 24) > 0
+									&& (out.getRGB(bx, by) >>> 24) == 0) {
+								out.setRGB(bx, by, b == 0 ? mid : edge);
+							}
+						}
+					}
+					x += dir == 0 ? 1 : dir == 2 ? -1 : 0;
+					y += dir == 1 ? 1 : dir == 3 ? -1 : 0;
+				}
+			}
 		}
 		return out;
 	}

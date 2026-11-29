@@ -30,7 +30,7 @@ import java.util.Set;
  * the centre of the floor (y = 0 is the floor itself; things stand at y = 1).
  *
  * <pre>
- *                 ▓▓ ░  ▓▓▓   ░ ▓▓          ▓ low broken wall (1–2 high), with gaps to walk in
+ *                 ▓▓ ░  ▓▓▓   ░ ▓▓          ▓ broken wall (1–3 high), with gaps to walk in
  *             ▓      ██    ██      ▓        █ pillars (2×2): some standing, some broken, one may lie fallen
  *           ▓    w        w     w    ▓      w a pack wolf's spot (moss to lie on)
  *           ░  ██     ┌─────┐    ██  ░      ┌┐ the dais: stepped, chiseled ring, moss on top — the Alpha sleeps here
@@ -39,19 +39,28 @@ import java.util.Set;
  *                 ▓▓   w   ░ ▓▓▓
  * </pre>
  *
- * About 21 blocks across. The pillars and walls matter in the fight: the Alpha's Charge stops dead
- * (and stuns it) against anything solid, and the den is lit by a couple of lanterns so its tells
- * can be seen at night.
+ * About 34 blocks across: room for the whole fight to stay inside, and for the pack to hold a ring
+ * between the pillars and the wall ({@link #ARENA_RADIUS}). The pillars and walls matter in the fight:
+ * the Alpha's Charge stops dead (and stuns it) against anything solid, and the den is lit by a few
+ * lanterns so its tells can be seen at night.
  */
 public final class WolfDenLayout {
 	/** Furthest any block reaches from the centre, and how high anything stands above the floor. */
-	public static final int RADIUS = 12;
+	public static final int RADIUS = 19;
 	public static final int HEIGHT = 8;
 	/** How far below the floor foundations may reach to meet the ground. */
 	public static final int FOUNDATION_DEPTH = 8;
-	public static final int PILLARS = 6;
-	public static final double PILLAR_RING = 7.5;
-	public static final double BED_RING = 5.0;
+	/** Pack wolves' sleeping spots (one per wolf of a starting pack) and the pillars, with how far out each ring is. */
+	public static final int BEDS = 10;
+	public static final int PILLARS = 8;
+	public static final double BED_RING = 6.5;
+	public static final double PILLAR_RING = 10.5;
+	/** The floor's edge, give or take (it wanders 1.6 either way), and the wall's band round it. */
+	public static final double EDGE = 16.0;
+	public static final double WALL_INNER = EDGE - 0.6;
+	public static final double WALL_OUTER = EDGE + 0.6;
+	/** The open ring inside the wall, clear of the pillars: where the fight is meant to stay. */
+	public static final double ARENA_RADIUS = 14.0;
 
 	/** Every block of the den (floor first, then what stands on it), relative to the centre. */
 	public final Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
@@ -86,8 +95,8 @@ public final class WolfDenLayout {
 
 		// The Alpha's spot and the pack's, kept clear of rubble.
 		this.alphaBed = new BlockPos(0, 2, 0);
-		for (int i = 0; i < PILLARS; i++) {
-			double a = pillarStart + (i + 0.5) * Math.PI * 2.0 / PILLARS + (this.random.nextDouble() - 0.5) * 0.3;
+		for (int i = 0; i < BEDS; i++) {
+			double a = pillarStart + (i + 0.5) * Math.PI * 2.0 / BEDS + (this.random.nextDouble() - 0.5) * 0.3;
 			double r = BED_RING + (this.random.nextDouble() - 0.5) * 0.8;
 			BlockPos bed = new BlockPos(MathHelper.floor(Math.cos(a) * r + 0.5), 1, MathHelper.floor(Math.sin(a) * r + 0.5));
 			this.beds.add(bed);
@@ -113,7 +122,7 @@ public final class WolfDenLayout {
 			for (int z = -RADIUS; z <= RADIUS; z++) {
 				double d = Math.sqrt(x * x + z * z);
 				double angle = Math.atan2(z, x);
-				double edge = 9.8 + 0.8 * Math.sin(angle * 3.0 + phase1) + 0.5 * Math.sin(angle * 7.0 + phase2);
+				double edge = EDGE + 1.0 * Math.sin(angle * 3.0 + phase1) + 0.6 * Math.sin(angle * 7.0 + phase2);
 				boolean inside = d <= edge;
 				boolean crumbled = !inside && d <= edge + 1.8 && this.random.nextFloat() < 0.3f;
 				if (!inside && !crumbled) {
@@ -122,8 +131,8 @@ public final class WolfDenLayout {
 				BlockState state;
 				if (crumbled) {
 					state = this.pick(Blocks.MOSSY_COBBLESTONE, 3, Blocks.COBBLESTONE, 2, Blocks.CRACKED_STONE_BRICKS, 2, Blocks.MOSSY_STONE_BRICKS, 2);
-				} else if (d > 5.6 && d < 6.4) {
-					// A ring of plainer brick around the middle, like an old processional path.
+				} else if ((d > 8.0 && d < 8.9) || (d > 12.6 && d < 13.4)) {
+					// Rings of plainer brick, like old processional paths: inside the pillars and between them and the wall.
 					state = this.pick(Blocks.STONE_BRICKS, 6, Blocks.CRACKED_STONE_BRICKS, 2, Blocks.MOSSY_STONE_BRICKS, 2);
 				} else {
 					state = this.pick(Blocks.MOSSY_STONE_BRICKS, 40, Blocks.STONE_BRICKS, 22, Blocks.CRACKED_STONE_BRICKS, 16,
@@ -166,7 +175,7 @@ public final class WolfDenLayout {
 			int x = floorPos.getX();
 			int z = floorPos.getZ();
 			double d = Math.sqrt(x * x + z * z);
-			if (d < 9.2 || d > 10.4) {
+			if (d < WALL_INNER || d > WALL_OUTER) {
 				continue;
 			}
 			double angle = Math.atan2(z, x);
@@ -174,14 +183,18 @@ public final class WolfDenLayout {
 			if (level < 0.15) {
 				continue; // a gap
 			}
+			// Low at the gaps' edges, up to three high (with a broken top) in between.
+			int height = level > 1.05 ? 3 : level > 0.55 ? 2 : 1;
 			BlockPos pos = floorPos.up();
-			this.set(pos, this.pick(Blocks.MOSSY_STONE_BRICKS, 5, Blocks.CRACKED_STONE_BRICKS, 3, Blocks.STONE_BRICKS, 2));
-			if (level > 0.95) {
-				this.set(pos.up(), this.random.nextFloat() < 0.55f
-						? this.pick(Blocks.MOSSY_STONE_BRICKS, 3, Blocks.CRACKED_STONE_BRICKS, 2)
-						: Blocks.MOSSY_STONE_BRICK_SLAB.getDefaultState());
-			} else if (level > 0.6 && this.random.nextFloat() < 0.5f) {
-				this.set(pos.up(), Blocks.STONE_BRICK_SLAB.getDefaultState());
+			for (int y = 0; y < height; y++) {
+				this.set(pos.up(y), this.pick(Blocks.MOSSY_STONE_BRICKS, 5, Blocks.CRACKED_STONE_BRICKS, 3, Blocks.STONE_BRICKS, 2));
+			}
+			float top = this.random.nextFloat();
+			if (top < 0.35f) {
+				this.set(pos.up(height), this.random.nextFloat() < 0.5f
+						? Blocks.MOSSY_STONE_BRICK_SLAB.getDefaultState() : Blocks.STONE_BRICK_SLAB.getDefaultState());
+			} else if (top < 0.5f && height > 1) {
+				this.blocks.remove(pos.up(height - 1)); // a bite out of the top
 			}
 		}
 	}
@@ -197,7 +210,7 @@ public final class WolfDenLayout {
 			int pz = MathHelper.floor(Math.sin(a) * PILLAR_RING);
 			// Every other pillar still stands tall; the rest are broken stumps.
 			boolean standing = i % 2 == 0;
-			int height = i == fallen ? 1 + this.random.nextInt(2) : standing ? 5 + this.random.nextInt(2) : 2 + this.random.nextInt(2);
+			int height = i == fallen ? 1 + this.random.nextInt(2) : standing ? 5 + this.random.nextInt(3) : 2 + this.random.nextInt(2);
 			for (int dx = 0; dx <= 1; dx++) {
 				for (int dz = 0; dz <= 1; dz++) {
 					int h = height;
@@ -216,9 +229,9 @@ public final class WolfDenLayout {
 			Direction out = Direction.fromRotation(Math.toDegrees(a) - 90.0);
 
 			if (standing) {
-				// Moss creeping down the outer faces, and a lantern on two of them so the fight can be seen at night.
+				// Moss creeping down the outer faces, and a lantern on three of them so the fight can be seen at night.
 				this.vines(px, pz, height);
-				if (lanterns < 2) {
+				if (lanterns < 3) {
 					this.set(new BlockPos(px + this.random.nextInt(2), height + 1, pz + this.random.nextInt(2)),
 							Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
 					lanterns++;
@@ -292,10 +305,10 @@ public final class WolfDenLayout {
 	}
 
 	private void scatterBones() {
-		int remains = 3 + this.random.nextInt(2);
+		int remains = 5 + this.random.nextInt(3);
 		for (int i = 0; i < remains; i++) {
 			double a = this.random.nextDouble() * Math.PI * 2.0;
-			double r = 3.8 + this.random.nextDouble() * 4.5;
+			double r = 4.5 + this.random.nextDouble() * 9.0;
 			BlockPos pos = new BlockPos(MathHelper.floor(Math.cos(a) * r), 1, MathHelper.floor(Math.sin(a) * r));
 			Direction.Axis axis = this.random.nextBoolean() ? Direction.Axis.X : Direction.Axis.Z;
 			if (this.random.nextFloat() < 0.5f) {

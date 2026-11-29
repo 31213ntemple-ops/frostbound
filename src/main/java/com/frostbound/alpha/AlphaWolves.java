@@ -66,6 +66,7 @@ public final class AlphaWolves {
 		FabricDefaultAttributeRegistry.register(PACK_WOLF, PackWolfEntity.createPackWolfAttributes());
 		FabricDefaultAttributeRegistry.register(SUMMONED_WOLF, SummonedWolfEntity.createSummonedWolfAttributes());
 
+		AlphaBar.init();
 		DrainingBite.init();
 		LifeSteal.init();
 		MarkOfThePack.init();

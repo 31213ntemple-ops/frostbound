@@ -185,12 +185,12 @@ public class SceneShots implements ClientModInitializer {
 		}
 
 		// The den from above, then from its edge (the pack asleep).
-		this.add(60, server -> this.camera(server, 0, 18, 22, 0, 40), client -> { }, "01_den_overview");
+		this.add(60, server -> this.camera(server, 0, 26, 6, 0, 42), client -> { }, "01_den_overview");
 		this.add(40, server -> this.camera(server, 7, 4, 32, 35, 20), client -> { }, "02_den_sleeping_pack");
 		this.add(40, server -> this.camera(server, 3.0, 3.6, 37.0, 45, 30), client -> { }, "03_alpha_asleep_closeup");
 		this.add(40, server -> {
 			command(server, "time set 18000");
-			this.camera(server, -12, 7, 30, -55, 18);
+			this.camera(server, -20, 9, 22, -45, 20);
 		}, client -> { }, "04_den_at_night");
 
 		// Every pose, side by side (frozen in place with NoAI), on an open patch of ground.
@@ -214,6 +214,96 @@ public class SceneShots implements ClientModInitializer {
 		}, client -> { }, "05_poses_side");
 		this.add(30, server -> this.camera(server, -10, 3.5, -3, 180, 18), client -> { }, "06_poses_front");
 
+		// Phase 1: a downed wolf, the Hamstring's low crouch beside a lunge's crouch, a latched wolf, and
+		// two summoned (frost-pale) wolves beside one of the pack.
+		this.add(50, server -> {
+			ServerWorld world = server.getOverworld();
+			WolfAction[] poses = {WolfAction.DOWNED, WolfAction.LOW_CROUCH, WolfAction.CROUCH, WolfAction.LATCHED,
+					WolfAction.STALKING, WolfAction.STALKING, WolfAction.STALKING, WolfAction.RIP_WINDUP, WolfAction.STALKING};
+			for (int i = 0; i < poses.length; i++) {
+				PackWolfEntity wolf = AlphaWolves.PACK_WOLF.create(world);
+				wolf.refreshPositionAndAngles(-20 + i * 2.5, this.ground + 1, 6, 90.0f, 0.0f);
+				wolf.setHeadYaw(90.0f);
+				wolf.setBodyYaw(90.0f);
+				wolf.setVariant(world.getRegistryManager().get(RegistryKeys.WOLF_VARIANT).getEntry(WolfVariants.SNOWY).orElseThrow());
+				wolf.setAiDisabled(true);
+				wolf.setAction(poses[i]);
+				if (i == 5 || i == 6) {
+					wolf.setSummoned();
+				}
+				if (i == 8) {
+					wolf.setIntent(true); // on its way in: mane up, tail lashing, breath
+				}
+				world.spawnEntity(wolf);
+			}
+			this.camera(server, -12.5, 2.2, 0, 0, 10);
+		}, client -> { }, "06b_phase_one_poses");
+
+		// Phase 2: the Alpha rearing to Maul (frost on its paws) and prowling.
+		this.add(50, server -> {
+			ServerWorld world = server.getOverworld();
+			WolfAction[] poses = {WolfAction.REARING, WolfAction.PROWLING};
+			for (int i = 0; i < poses.length; i++) {
+				AlphaWolfEntity alpha = AlphaWolves.ALPHA_WOLF.create(world);
+				alpha.refreshPositionAndAngles(-6 + i * 4.0, this.ground + 1, 13, 90.0f, 0.0f);
+				alpha.setHeadYaw(90.0f);
+				alpha.setBodyYaw(90.0f);
+				alpha.setAiDisabled(true);
+				alpha.setAction(poses[i]);
+				world.spawnEntity(alpha);
+			}
+			this.camera(server, -4, 2.4, 7.5, 0, 12);
+		}, client -> { }, "06c_phase_two_poses");
+
+		// Phase 3, the Siphon, held still: a wolf kneeling, one walking in, one half drained (its colour
+		// going to ash), and the Alpha, fed on 6 of its pack (darker, bigger, veins burning), drawing them in.
+		this.add(40, server -> {
+			ServerWorld world = server.getOverworld();
+			AlphaWolfEntity alpha = AlphaWolves.ALPHA_WOLF.create(world);
+			alpha.refreshPositionAndAngles(-8, this.ground + 1, 21, 90.0f, 0.0f);
+			alpha.setHeadYaw(90.0f);
+			alpha.setBodyYaw(90.0f);
+			alpha.setAiDisabled(true);
+			alpha.setSiphonStacks(6);
+			alpha.setAction(WolfAction.SIPHONING);
+			world.spawnEntity(alpha);
+			WolfAction[] poses = {WolfAction.SIPHONED, WolfAction.SIPHONED, WolfAction.CALLED, WolfAction.KNEELING};
+			float[] drains = {0.5f, 0.95f, 0.0f, 0.0f};
+			for (int i = 0; i < poses.length; i++) {
+				PackWolfEntity wolf = AlphaWolves.PACK_WOLF.create(world);
+				wolf.refreshPositionAndAngles(-11.0 - i * 2.4, this.ground + 1, 21 + (i % 2) * 0.6, -90.0f, 0.0f);
+				wolf.setHeadYaw(-90.0f);
+				wolf.setBodyYaw(-90.0f);
+				wolf.setVariant(world.getRegistryManager().get(RegistryKeys.WOLF_VARIANT).getEntry(WolfVariants.WOODS).orElseThrow());
+				wolf.setAiDisabled(true);
+				wolf.setAction(poses[i]);
+				wolf.setDrain(drains[i]);
+				world.spawnEntity(wolf);
+			}
+			this.camera(server, -12, 2.6, 15.5, 0, 14);
+		}, client -> { }, "06d_siphon_still");
+
+		// The Siphon, live: an Alpha and three wolves straight into phase 3 (the stream, the ash, the crumble, the swell).
+		this.add(20, server -> {
+			ServerWorld world = server.getOverworld();
+			AlphaWolfEntity alpha = AlphaWolves.ALPHA_WOLF.create(world);
+			alpha.refreshPositionAndAngles(30, this.ground + 1, 21, 180.0f, 0.0f);
+			alpha.setPersistent();
+			world.spawnEntity(alpha);
+			List<PackWolfEntity> pack = alpha.spawnPack(3);
+			var coats = List.of(WolfVariants.WOODS, WolfVariants.RUSTY, WolfVariants.CHESTNUT);
+			for (int i = 0; i < pack.size(); i++) {
+				pack.get(i).refreshPositionAndAngles(26.5 + i * 3.5, this.ground + 1, 15.5, 0.0f, 0.0f);
+				pack.get(i).setVariant(world.getRegistryManager().get(RegistryKeys.WOLF_VARIANT).getEntry(coats.get(i)).orElseThrow());
+			}
+			alpha.jumpToPhase(3, true);
+			this.camera(server, 30, 3.0, 12.0, 0, 18);
+		}, client -> { }, null);
+		this.add(95, server -> { }, client -> { }, "06e_siphon_called");
+		this.add(30, server -> { }, client -> { }, "06f_siphon_draining");
+		this.add(28, server -> { }, client -> { }, "06g_siphon_drained");
+		this.add(14, server -> { }, client -> { }, "06h_siphon_crumbled");
+
 		// The Alpha awake, Bloodied (embers), and mid-howl.
 		this.add(50, server -> {
 			ServerWorld world = server.getOverworld();
@@ -223,6 +313,7 @@ public class SceneShots implements ClientModInitializer {
 			alpha.setBodyYaw(200.0f);
 			alpha.setVariant(world.getRegistryManager().get(RegistryKeys.WOLF_VARIANT).getEntry(WolfVariants.BLACK).orElseThrow());
 			alpha.setAiDisabled(true);
+			alpha.setPhase(2, true);
 			alpha.damage(world.getDamageSources().magic(), 50.0f); // below half: Bloodied
 			world.spawnEntity(alpha);
 			AlphaWolfEntity howler = AlphaWolves.ALPHA_WOLF.create(world);

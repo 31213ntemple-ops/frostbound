@@ -29,6 +29,7 @@ import net.minecraft.util.math.Vec3d;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -36,9 +37,9 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Conductivity, the copper passive: a melee hit with a conductive weapon has a small chance to arc to
- * every other mob near the target, dealing them 150% of the hit's damage, and each mob it shocks can
- * arc on in turn with the same chance (no limit on the chain). Balance is in
+ * Conductivity, the copper passive: a melee hit with a conductive weapon has a chance to arc to every
+ * other mob near the target, dealing them 90% of the hit's damage, and each mob it shocks rolls the same
+ * chance to arc on in turn (no limit on the chain), each link 5% weaker than the one before. Balance is in
  * {@code conductivity} in config/frostbound.json; which weapons conduct is the item tag
  * {@code frostbound:conductive} (the copper tools).
  */
@@ -49,7 +50,8 @@ public final class Conductivity {
 
 	public static final Passive PASSIVE = Passives.register(new Passive("conductivity", Formatting.GOLD, CONDUCTIVE, () -> {
 		FrostboundConfig.ConductivityOptions c = FrostboundConfig.get().conductivity;
-		return new Object[] {Passive.number(c.chance * 100), Passive.number(c.damageMultiplier * 100), Passive.number(c.radius)};
+		return new Object[] {Passive.number(c.chance * 100), Passive.number(c.radius), Passive.number(c.damageMultiplier * 100),
+				Passive.number(c.chainFalloff * 100)};
 	}));
 
 	/** The age (tick) each attacker last rolled on, so a sword's sweep hits don't each get a roll. */
@@ -103,8 +105,9 @@ public final class Conductivity {
 	/**
 	 * Shocks every mob within the configured radius of {@code target} for {@code damage} × the multiplier.
 	 * Each mob it shocks then rolls the same chance ({@link #chanceFor}) to arc again from itself, with no limit on how far the
-	 * chain runs; a mob is shocked at most once per chain, so it always ends. Every link deals 150% of the
-	 * original hit (it doesn't compound). Returns every mob the chain hit, in order.
+	 * chain runs; a mob is shocked at most once per chain, so it always ends. Each link is worked out from
+	 * the original hit (it doesn't compound): the first {@code damageMultiplier}, each link after that
+	 * {@code chainFalloff} less ({@link #linkMultiplier}). Returns every mob the chain hit, in order.
 	 */
 	public static List<LivingEntity> arc(LivingEntity attacker, LivingEntity target, float damage, Random random) {
 		if (!(target.getWorld() instanceof ServerWorld world)) {
@@ -116,9 +119,12 @@ public final class Conductivity {
 		Set<LivingEntity> touched = new HashSet<>(List.of(attacker, target));
 		List<LivingEntity> hit = new ArrayList<>();
 		Deque<LivingEntity> sources = new ArrayDeque<>(List.of(target));
+		// How far down the chain each source is (the struck mob is link 0; mobs it shocks are link 1...).
+		Map<LivingEntity, Integer> depth = new HashMap<>(Map.of(target, 0));
 		boolean first = true;
 		while (!sources.isEmpty()) {
 			LivingEntity from = sources.poll();
+			int link = depth.getOrDefault(from, 0) + 1;
 			// The struck mob already passed its roll; every shocked mob rolls for itself.
 			if (!first && random.nextFloat() >= chance) {
 				continue;
@@ -135,7 +141,8 @@ public final class Conductivity {
 				touched.add(other);
 				hit.add(other);
 				sources.add(other);
-				other.damage(shock, damage * config.damageMultiplier);
+				depth.put(other, link);
+				other.damage(shock, damage * linkMultiplier(link));
 				sparks(world, origin, other.getPos().add(0.0, other.getHeight() * 0.6, 0.0));
 			}
 			world.spawnParticles(ParticleTypes.ELECTRIC_SPARK, origin.x, origin.y, origin.z, 12, 0.3, 0.3, 0.3, 0.1);
@@ -145,6 +152,12 @@ public final class Conductivity {
 					SoundCategory.PLAYERS, 0.35f, 1.8f);
 		}
 		return hit;
+	}
+
+	/** The share of the original hit dealt by link {@code link} of the chain (1 = the first arc): 90%, 85%, 80%..., never under 5%. */
+	public static float linkMultiplier(int link) {
+		FrostboundConfig.ConductivityOptions config = FrostboundConfig.get().conductivity;
+		return Math.max(0.05f, config.damageMultiplier - config.chainFalloff * (link - 1));
 	}
 
 	/**

@@ -7,10 +7,12 @@
 	"environment": "*",
 	"entrypoints": {
 		"main": [
-			"com.frostbound.test.dev.BlockbenchFixtures"
+			"com.frostbound.test.dev.BlockbenchFixtures",
+			"com.frostbound.test.dev.AlphaArena"
 		],
 		"client": [
-			"com.frostbound.test.dev.SceneShots"
+			"com.frostbound.test.dev.SceneShots",
+			"com.frostbound.test.dev.AlphaArenaClient"
 		],
 		"fabric-gametest": [
 			"com.frostbound.test.FrozenMobTests",
@@ -27,6 +29,9 @@
 			"com.frostbound.test.AlphaWolfTests",
 			"com.frostbound.test.WolfDenTests",
 			"com.frostbound.test.PackHuntingTests",
+			"com.frostbound.test.PhaseOneTests",
+			"com.frostbound.test.PhaseTwoTests",
+			"com.frostbound.test.PhaseThreeTests",
 			"com.frostbound.test.BlockbenchTests",
 			"com.frostbound.test.NoThirstTests",
 			"com.frostbound.test.WildlifeTests",

@@ -64,7 +64,7 @@ public class WolfDenTests implements FabricGameTest {
 		for (long seed = 0; seed < 24; seed++) {
 			WolfDenLayout den = WolfDenLayout.generate(seed * 7919L);
 			String where = " (seed " + seed + ")";
-			check(den.beds.size() == WolfDenLayout.PILLARS, "a den should have a spot for each of 6 pack wolves" + where);
+			check(den.beds.size() == WolfDenLayout.BEDS, "a den should have a spot for each of its " + WolfDenLayout.BEDS + " pack wolves" + where);
 			check(den.alphaBed.equals(new BlockPos(0, 2, 0)), "the Alpha sleeps in the middle, on the dais" + where);
 			check(isSolid(den.blocks.get(new BlockPos(0, 1, 0))), "the Alpha's spot should be on the raised dais" + where);
 			check(!den.blocks.containsKey(new BlockPos(0, 3, 0)), "nothing should stand over the Alpha" + where);
@@ -82,7 +82,7 @@ public class WolfDenTests implements FabricGameTest {
 			int walled = 0;
 			for (BlockPos floor : den.floor) {
 				double d = Math.sqrt(floor.getX() * floor.getX() + floor.getZ() * floor.getZ());
-				if (d >= 9.2 && d <= 10.4) {
+				if (d >= WolfDenLayout.WALL_INNER && d <= WolfDenLayout.WALL_OUTER) {
 					ring++;
 					if (isSolid(den.blocks.get(floor.up()))) {
 						walled++;
@@ -90,6 +90,19 @@ public class WolfDenTests implements FabricGameTest {
 				}
 			}
 			check(ring > 0 && walled < ring * 0.8 && walled > ring * 0.15, "the wall should be broken, with ways in: " + walled + "/" + ring + where);
+			// Between the pillars and the wall, an open ring to fight in (rubble and bones at most, nothing head high).
+			int arena = 0;
+			int open = 0;
+			for (BlockPos floor : den.floor) {
+				double d = Math.sqrt(floor.getX() * floor.getX() + floor.getZ() * floor.getZ());
+				if (d >= WolfDenLayout.PILLAR_RING + 2.0 && d <= WolfDenLayout.ARENA_RADIUS + 0.5) {
+					arena++;
+					if (!isSolid(den.blocks.get(floor.up(2)))) {
+						open++;
+					}
+				}
+			}
+			check(arena > 100 && open >= arena * 0.9, "the ring inside the wall should be open: " + open + "/" + arena + where);
 			if (den.chest != null) {
 				chests++;
 			}
@@ -151,7 +164,6 @@ public class WolfDenTests implements FabricGameTest {
 				s.flag = true;
 				check(s.alpha.getBed() != null && s.alpha.squaredDistanceTo(Vec3d.ofBottomCenter(s.alpha.getBed())) < 3.0 * 3.0,
 						"the Alpha should sleep back on its dais");
-				check(s.alpha.reinforcementsLeft() == CONFIG.callOfThePack.maxReinforcements, "a night's sleep restores its reinforcements");
 				ctx.complete();
 			}
 		});
@@ -180,8 +192,11 @@ public class WolfDenTests implements FabricGameTest {
 				}
 				check(!s.alpha.isGoingHome(), "the Alpha shouldn't head home mid-chase");
 				if (t == 200) {
-					float now = s.alpha.distanceTo(s.player);
-					check(now < s.health - 4.0f, "the Alpha should come after the player: " + s.health + " → " + now + " blocks");
+					// Phase 1: the pack runs you down; the Alpha holds its dais.
+					float now = (float) s.pack.stream().filter(w -> w != s.alpha).mapToDouble(w -> w.distanceTo(s.player)).min().orElse(99);
+					check(now < 10.0f, "the pack should come after the player, nearest wolf " + now + " blocks off");
+					check(s.alpha.squaredDistanceTo(Vec3d.ofBottomCenter(s.alpha.getBed())) < 3.0 * 3.0,
+							"in phase 1 the Alpha should hold its post on the dais");
 					ctx.complete();
 				}
 			}
@@ -269,6 +284,7 @@ public class WolfDenTests implements FabricGameTest {
 		PigEntity[] target = new PigEntity[1];
 		ctx.runAtTick(START, () -> {
 			s.alpha = spawnAlpha(ctx, floor.add(-5, 1, 0));
+			s.alpha.setPhase(3, false); // the Pounce, from phase 2 on (alone, phase 1 would end at once)
 			PigEntity pig = EntityType.PIG.create(ctx.getWorld());
 			pig.refreshPositionAndAngles(floor.getX() + 5.5, floor.getY() + 1, floor.getZ() + 0.5, 0.0f, 0.0f);
 			pig.setAiDisabled(true);
@@ -328,16 +344,18 @@ public class WolfDenTests implements FabricGameTest {
 					world.setBlockState(floor.add(8, y, z), Blocks.MOSSY_STONE_BRICKS.getDefaultState());
 				}
 			}
-			s.alpha = spawnAlpha(ctx, floor.add(-4, 1, 0));
+			s.alpha = spawnAlpha(ctx, floor.add(-7, 1, 0));
 			s.player = ctx.createMockPlayer(GameMode.SURVIVAL);
 			s.player.setInvulnerable(true);
 			s.player.setPosition(Vec3d.ofBottomCenter(floor.add(5, 1, 0)));
 			s.alpha.setTarget(s.player);
 			s.alpha.setCallCooldown(100000);
 			s.alpha.setMoveCooldown(100000);
-			s.alpha.setLungeCooldown(100000); // no bites closing the gap: this is about the Charge
-			// Below half health: Bloodied.
-			s.alpha.damage(world.getDamageSources().magic(), (float) (CONFIG.health * 0.55));
+			s.alpha.setMaulCooldown(100000);
+			s.alpha.setLungeCooldown(100000); // no bites (or Mauls) closing the gap: this is about the Charge
+			// Below half health: Bloodied. (Half is past the first hitch, which no single hit gets by, so start in phase 2.)
+			s.alpha.setPhase(2, true);
+			s.alpha.damage(world.getDamageSources().magic(), (float) (CONFIG.health * 0.5)); // (the duel's hide takes some of it)
 			check(s.alpha.isBloodied(), "below half health the Alpha should be Bloodied");
 			check(s.alpha.barColor() == BossBar.Color.RED, "the boss bar turns red when it's Bloodied");
 		});
@@ -363,7 +381,8 @@ public class WolfDenTests implements FabricGameTest {
 				float health = s.alpha.getHealth();
 				s.alpha.damage(world.getDamageSources().magic(), 4.0f);
 				float lost = health - s.alpha.getHealth();
-				check(Math.abs(lost - 4.0f * CONFIG.charge.stunnedDamageMultiplier) < 0.01,
+				double expected = 4.0 * CONFIG.charge.stunnedDamageMultiplier * CONFIG.phaseTwo.duelDamageTaken; // (its duel hide still counts)
+				check(Math.abs(lost - expected) < 0.01,
 						"a stunned Alpha should take " + CONFIG.charge.stunnedDamageMultiplier + "× damage, took " + lost + " from 4");
 				ctx.complete();
 			}
@@ -372,49 +391,6 @@ public class WolfDenTests implements FabricGameTest {
 			if (s.markB < 0) {
 				throw new GameTestException("the Alpha should have charged into the wall and been stunned (roared " + s.flag
 						+ ", wound up at " + s.markA + ", now " + s.alpha.getAction() + " at " + s.alpha.getBlockPos() + ")");
-			}
-		});
-	}
-
-	/** markA: the tick the Pounce was seen. */
-	@GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 300)
-	public void packGivesTheAlphaRoomAndHowlsWithIt(TestContext ctx) {
-		BlockPos floor = arena(ctx, -900, 12);
-		Scene s = new Scene();
-		ctx.runAtTick(START, () -> {
-			s.alpha = spawnAlpha(ctx, floor.add(-5, 1, 0));
-			s.pack = s.alpha.spawnPack(4);
-			s.player = ctx.createMockPlayer(GameMode.SURVIVAL);
-			s.player.setInvulnerable(true);
-			s.player.setPosition(Vec3d.ofBottomCenter(floor.add(4, 1, 0)));
-			s.alpha.setTarget(s.player);
-			s.alpha.setCallCooldown(100000);
-			s.alpha.forceNextMove(false);
-		});
-		ctx.runAtEveryTick(() -> {
-			if (ctx.getTick() <= START || s.flag) {
-				return;
-			}
-			int tick = (int) ctx.getTick();
-			if (s.markA < 0 && s.alpha.getAction() == WolfAction.POUNCE_WINDUP) {
-				s.markA = tick;
-			}
-			// Once the Pounce is under way, no pack wolf is crouching to bite.
-			if (s.markA >= 0 && tick > s.markA + 18 && s.alpha.holdsPackBack() && !s.alpha.isCalling()) {
-				for (PackWolfEntity wolf : s.pack) {
-					check(wolf.getAction() != WolfAction.CROUCH, "pack wolves should give the Alpha room during its Pounce");
-				}
-			}
-			if (s.markA >= 0 && !s.alpha.isPerformingMove() && tick > s.markA + 30 && s.alpha.callCooldown() > 1000) {
-				// Then the howl: the pack joins in.
-				s.alpha.setCallCooldown(0);
-			}
-			if (s.alpha.isCalling() && s.alpha.actionTicks() > 25) {
-				s.flag = true;
-				long chorus = s.pack.stream().filter(w -> w.getAction() == WolfAction.CHORUS).count();
-				check(chorus >= 2, "the pack should howl with its Alpha, " + chorus + " of 4 did");
-				check(s.pack.stream().noneMatch(PackWolfEntity::isLunging), "nobody bites while the pack howls");
-				ctx.complete();
 			}
 		});
 	}
