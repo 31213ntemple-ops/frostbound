@@ -1,6 +1,8 @@
 package com.frostbound.test;
 
 import com.frostbound.Frostbound;
+import com.frostbound.client.PassiveTooltips;
+import com.frostbound.client.cavegear.BowStats;
 import com.frostbound.alpha.AlphaWolves;
 import com.frostbound.cavegear.CaveGear;
 import com.frostbound.cavegear.Fireglade;
@@ -18,6 +20,11 @@ import com.frostbound.mushrooms.GiantStemBlock;
 import com.frostbound.mushrooms.Mushroom;
 import com.frostbound.mushrooms.MushroomMining;
 import com.frostbound.mushrooms.GiantCapBlock;
+import com.frostbound.passives.Passive;
+import com.frostbound.scrolls.VisionDash;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.Blocks;
@@ -44,11 +51,20 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.MutableText;
+import net.minecraft.text.Text;
+import net.minecraft.text.TextColor;
+import net.minecraft.text.TranslatableTextContent;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** Fireglade armour, the mushroom tools (break power, Fungi Milestone, Fungal Harvest), the Nether Blade, the Savanna Bow and freezing. */
@@ -362,15 +378,120 @@ public class CaveGearTests implements FabricGameTest {
 	public void caveGearTooltipText(TestContext ctx) {
 		check(Fireglade.SET_BONUS.title().getString().equals("Fireglade"), "the set bonus is called Fireglade");
 		String bonus = Fireglade.SET_BONUS.description().getString();
-		check(bonus.equals("With all 3 pieces, while Hot or Burning: +12 armor, +0.3 attack speed and +5 mushroom mining speed."), "got " + bonus);
+		check(bonus.equals("All 3 pieces, while Hot or Burning:\n+12 armor\n+0.3 attack speed\n+5 mushroom mining speed"), "got " + bonus);
+		String cooling = Fireglade.COOLING.description().getString();
+		check(cooling.equals("Every 3 pieces worn: one step cooler.\nThe full set keeps you from Burning."), "got " + cooling);
 		ItemStack scythe = new ItemStack(MushroomTools.SCYTHE);
 		scythe.set(CaveGear.MUSHROOMS_MINED, 312);
 		String milestone = MushroomTools.FUNGI_MILESTONE.description(scythe).getString();
-		check(milestone.equals("For every 250 mushroom blocks mined, +1 mushroom break power, up to +4. Mined: 312 (+1)."), "got " + milestone);
-		check(SavannaBow.PASSIVE.description(new ItemStack(SavannaBow.SAVANNA_BOW)).getString()
-				.equals("Changes with your temperature. Now Neutral: arrows pierce 1 enemy."), "the bow says what it does now");
+		check(milestone.equals("Grows stronger with mushrooms mined.\n+1 break power every 250, up to +4.\nMined: 312 (+1)"), "got " + milestone);
+		String bow = SavannaBow.PASSIVE.description(new ItemStack(SavannaBow.SAVANNA_BOW)).getString();
+		check(bow.equals("Changes with your temperature.\nRight now: Neutral\nArrows pierce 1 enemy."), "the bow says what it does now, got " + bow);
 		check(NetherBlade.PASSIVE.title().getString().equals("Molten Edge"), "the blade's passive is Molten Edge");
+		String blade = NetherBlade.PASSIVE.description().getString();
+		check(blade.equals("Frozen mobs take 8 damage and burn.\nCosts 2 charges a hit (4 on bosses).\nOther hits: 50% chance to cost 1.\n"
+				+ "Lava refuels it: +64, up to 128.\nEmpty, it's only a hilt: 1 damage."), "got " + blade);
+		String dash = VisionDash.PASSIVE.description().getString();
+		check(dash.equals("Sneak and jump in mid-air.\nYou dash 4 blocks ahead.\nA vision stays behind to lure mobs.\nRecharges in 6 seconds."), "got " + dash);
 		ctx.complete();
+	}
+
+	/** No run-on lines: every line of the cave gear's descriptions is one short statement that fits without wrapping. */
+	@GameTest(templateName = EMPTY_STRUCTURE)
+	public void caveGearDescriptionsAreShortLines(TestContext ctx) {
+		ItemStack scythe = new ItemStack(MushroomTools.SCYTHE);
+		List<Text> texts = new java.util.ArrayList<>(List.of(Fireglade.SET_BONUS.description(), Fireglade.COOLING.description(),
+				MushroomTools.FUNGI_MILESTONE.description(scythe), NetherBlade.PASSIVE.description(), VisionDash.PASSIVE.description()));
+		for (BodyTemperature.Level level : BodyTemperature.Level.values()) {
+			texts.add(SavannaBow.effectText(level));
+		}
+		for (Text text : texts) {
+			for (String line : text.getString().split("\n")) {
+				check(line.length() <= 38, "\"" + line + "\" is " + line.length() + " characters, too long for one tooltip line");
+			}
+		}
+		// The tooltip cuts at the line breaks and keeps a styled word's style (the bow's bold, coloured temperature).
+		List<MutableText> lines = PassiveTooltips.splitLines(SavannaBow.PASSIVE.description(new ItemStack(SavannaBow.SAVANNA_BOW)));
+		check(lines.size() == 3 && lines.get(1).getString().equals("Right now: Neutral"), "three lines, got " + lines.stream().map(Text::getString).toList());
+		boolean boldGreen = lines.get(1).getSiblings().stream().anyMatch(t -> t.getString().equals("Neutral") && t.getStyle().isBold()
+				&& t.getStyle().getColor() != null && t.getStyle().getColor().equals(TextColor.fromFormatting(Formatting.GREEN)));
+		check(boldGreen, "the temperature is bold and coloured: " + lines.get(1).getSiblings());
+		check(BodyTemperature.Level.FREEZING.color() == Formatting.AQUA && BodyTemperature.Level.BURNING.color() == Formatting.RED,
+				"Freezing is aqua, Burning red");
+		ctx.complete();
+	}
+
+	/** Under the passive, vanilla-style stat lines: a full draw's damage range and the draw time at your temperature. */
+	@GameTest(templateName = EMPTY_STRUCTURE)
+	public void savannaBowStatLines(TestContext ctx) {
+		int[] damage = SavannaBow.fullDrawDamage();
+		check(damage[0] == 8 && damage[1] == 13, "a full draw of 2.5 an arrow hits for 8 to 13, got " + damage[0] + "-" + damage[1]);
+		check(SavannaBow.drawSeconds(BodyTemperature.Level.NEUTRAL) == 1.0, "Neutral draws in a second like a bow");
+		check(Passive.number(SavannaBow.drawSeconds(BodyTemperature.Level.FREEZING)).equals("1.67"), "Freezing in 1.67 s");
+		check(Passive.number(SavannaBow.drawSeconds(BodyTemperature.Level.BURNING)).equals("0.63"), "Burning in 0.63 s");
+		List<Text> lines = new java.util.ArrayList<>(List.of(Text.literal("Savanna Bow"), Text.empty(), Text.literal("Savanna Winds")));
+		BowStats.add(new ItemStack(SavannaBow.SAVANNA_BOW), lines);
+		List<String> strings = lines.stream().map(Text::getString).toList();
+		check(strings.equals(List.of("Savanna Bow", "", "Savanna Winds", "", " 8-13 Damage", " 1s Draw Time")), "got " + strings);
+		check(lines.get(4).getStyle().getColor().equals(TextColor.fromFormatting(Formatting.DARK_GREEN)), "dark green like vanilla's stats");
+		// With advanced tooltips they go before the durability line.
+		List<Text> advanced = new java.util.ArrayList<>(List.of(Text.literal("Savanna Bow"),
+				Text.translatable("item.durability", 384, 384), Text.literal("frostbound:savanna_bow")));
+		BowStats.add(new ItemStack(SavannaBow.SAVANNA_BOW), advanced);
+		check(advanced.get(2).getString().equals(" 8-13 Damage") && advanced.get(4).getContent() instanceof TranslatableTextContent t
+				&& t.getKey().equals("item.durability"), "before the durability, got " + advanced.stream().map(Text::getString).toList());
+		ctx.complete();
+	}
+
+	/** The bow has a look for each temperature (and its pulling frames); the blade a hilt and a fuelled flame. */
+	@GameTest(templateName = EMPTY_STRUCTURE)
+	public void caveGearModelsChangeWithState(TestContext ctx) {
+		JsonObject bow = json("/assets/frostbound/models/item/savanna_bow.json");
+		JsonArray overrides = bow.getAsJsonArray("overrides");
+		for (BodyTemperature.Level level : BodyTemperature.Level.values()) {
+			String id = SavannaBow.id(level);
+			for (String suffix : new String[] {"", "_pulling_0", "_pulling_1", "_pulling_2"}) {
+				String model = "frostbound:item/savanna_bow_" + id + suffix;
+				boolean listed = overrides.asList().stream().anyMatch(o -> o.getAsJsonObject().get("model").getAsString().equals(model));
+				check(listed || (level == BodyTemperature.Level.FREEZING && suffix.isEmpty()), model + " isn't in the bow's overrides");
+				check(resource("/assets/frostbound/textures/item/savanna_bow_" + id + suffix + ".png"), "no texture for " + model);
+			}
+		}
+		// The last match wins: a Burning bow drawn all the way picks the Burning pulling_2 model.
+		JsonObject last = null;
+		for (var o : overrides) {
+			JsonObject predicate = o.getAsJsonObject().getAsJsonObject("predicate");
+			float temperature = predicate.has("frostbound:temperature") ? predicate.get("frostbound:temperature").getAsFloat() : 0;
+			float pull = predicate.has("pull") ? predicate.get("pull").getAsFloat() : 0;
+			if (temperature <= 1.0f && pull <= 1.0f) {
+				last = o.getAsJsonObject();
+			}
+		}
+		check(last != null && last.get("model").getAsString().equals("frostbound:item/savanna_bow_burning_pulling_2"), "got " + last);
+		JsonObject blade = json("/assets/frostbound/models/item/nether_blade.json");
+		JsonObject fueled = blade.getAsJsonArray("overrides").get(0).getAsJsonObject();
+		check(fueled.getAsJsonObject("predicate").get("frostbound:fueled").getAsFloat() == 1.0f
+				&& fueled.get("model").getAsString().equals("frostbound:item/nether_blade_fueled"), "a fuelled blade has its own model");
+		check(resource("/assets/frostbound/textures/item/nether_blade_fueled.png.mcmeta"), "the flame is animated");
+		check(!resource("/assets/frostbound/textures/item/nether_blade.png.mcmeta"), "the empty hilt is still (an old animation file would break it)");
+		ctx.complete();
+	}
+
+	private static JsonObject json(String path) {
+		try (InputStream stream = CaveGearTests.class.getResourceAsStream(path)) {
+			check(stream != null, "no " + path);
+			return JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+		} catch (IOException e) {
+			throw new GameTestException(path + ": " + e);
+		}
+	}
+
+	private static boolean resource(String path) {
+		try (InputStream stream = CaveGearTests.class.getResourceAsStream(path)) {
+			return stream != null;
+		} catch (IOException e) {
+			return false;
+		}
 	}
 
 	// ---- Helpers ----

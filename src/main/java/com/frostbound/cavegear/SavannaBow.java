@@ -66,12 +66,14 @@ public final class SavannaBow {
 	/** The temperature the tooltip and the draw animation go by. The client sets this to its own player's. */
 	public static Supplier<BodyTemperature.Level> clientTemperature = () -> BodyTemperature.Level.NEUTRAL;
 
+	/**
+	 * Savanna Winds: "Changes with your temperature." / "Right now: <b>Freezing</b>" (bold, in the level's colour) / what
+	 * the bow does at that temperature, one line each.
+	 */
 	public static final Passive PASSIVE = Passives.register(new Passive("savanna_winds", Formatting.GOLD,
 			stack -> stack.isIn(ITEMS), stack -> {
-				FrostboundConfig.SavannaBowOptions c = options();
 				BodyTemperature.Level now = clientTemperature.get();
-				return new Object[] {c.freezingArrows, c.coldArrows, c.neutralPierce, c.hotBurnTicks, c.burningBurnTicks,
-						Text.translatable(now.translationKey()), effectText(now)};
+				return new Object[] {now.displayName(), effectText(now)};
 			}));
 
 	private SavannaBow() {}
@@ -109,7 +111,7 @@ public final class SavannaBow {
 		return Math.min(1.0f, f);
 	}
 
-	/** "Freezing: 3 arrows that freeze" and so on, for the tooltip's "now" line. */
+	/** What the bow does at {@code level}, for the tooltip's line under "Right now": "Fires 3 arrows that freeze." and so on. */
 	public static Text effectText(BodyTemperature.Level level) {
 		FrostboundConfig.SavannaBowOptions c = options();
 		return switch (level) {
@@ -119,6 +121,21 @@ public final class SavannaBow {
 			case HOT -> Text.translatable("passive.frostbound.savanna_winds.hot", c.hotBurnTicks);
 			case BURNING -> Text.translatable("passive.frostbound.savanna_winds.burning", c.burningBurnTicks);
 		};
+	}
+
+	/** Seconds to draw the bow all the way at {@code level} (a normal bow: 1). */
+	public static double drawSeconds(BodyTemperature.Level level) {
+		return 1.0 / drawSpeed(level);
+	}
+
+	/**
+	 * Damage of a fully drawn arrow, {min, max}: vanilla's sum at full speed (3), rounded up, and a full draw is always
+	 * critical, which adds up to half again plus one. Enchantments aren't counted (vanilla's stat lines leave Sharpness out
+	 * too).
+	 */
+	public static int[] fullDrawDamage() {
+		int min = (int) Math.ceil(3.0 * options().arrowDamage);
+		return new int[] {min, min + min / 2 + 1};
 	}
 
 	static void init() {

@@ -14,7 +14,7 @@ import java.util.zip.ZipFile;
 
 /**
  * Generates the recoloured textures of the cave progression (run from the project root; the hand-drawn items are in
- * CaveItemArt.java):
+ * CaveItemArt.java, the Nether Blade among them):
  *
  * <pre>
  *   java tools/CaveGearTextures.java [path/to/minecraft-client-1.21.1.jar]
@@ -25,9 +25,8 @@ import java.util.zip.ZipFile;
  *
  *  - Fireglade's armour layer: leather's, in embers and gold; only a band of the helmet (the headband) and the soles
  *    and a strap of the boots (the sandals) are left.
- *  - Nether Blade: the iron sword in nether brick with a molten edge and a blaze-rod grip; animated, a glow running up
- *    the edge.
- *  - Savanna Bow: the bow (and its pulling frames) in acacia.
+ *  - Savanna Bow: the bow and its pulling frames once for each temperature (ice, frosted acacia, acacia, sun-baked,
+ *    glowing coals that pulse); the item model picks one by the holder's temperature.
  *  - The alchemy station's icon: the brewing stand on spruce.
  *  - The Vision Dash scroll (a pixel grid, animated: the sigil wakes now and then), the ability scroll slot icon and the
  *    scroll's recharge sprites next to the hotbar.
@@ -41,8 +40,6 @@ public class CaveGearTextures {
 
 	static final int[] EMBER = {0x4A160C, 0x7A2810, 0xA83C14, 0xD25A1C, 0xEC8A2E, 0xF8B24E};
 	static final int[] GOLD = {0x7A5410, 0xB8860B, 0xE0B03A, 0xF6D26E};
-	static final int[] BRICK = {0x220A0C, 0x3A1214, 0x561C1C, 0x732828, 0x913628};
-	static final int[] MOLTEN = {0xF06A1A, 0xFFB04A};
 	static final int[] ACACIA = {0x4E2210, 0x7A3818, 0xA24E22, 0xC7652C, 0xE2803C, 0xF09E58};
 	static final int[] SPRUCE = {0x3A2614, 0x553A20, 0x6E4E2C, 0x86623A};
 	static final int[] ICE = {0x2A5A8A, 0x4F8FC4, 0x86C2E8, 0xC2E6F8, 0xF2FBFF};
@@ -86,11 +83,7 @@ public class CaveGearTextures {
 			write(firegladeLayer(tex(zip, "models/armor/leather_layer_1")), "models/armor/fireglade_layer_1.png");
 
 			// ---- Tools and weapons ----
-			moltenBlade(netherBlade(tex(zip, "item/iron_sword")));
-			write(recolor(tex(zip, "item/bow"), wood(), ACACIA), "item/savanna_bow.png");
-			for (int i = 0; i < 3; i++) {
-				write(recolor(tex(zip, "item/bow_pulling_" + i), wood(), ACACIA), "item/savanna_bow_pulling_" + i + ".png");
-			}
+			savannaBow(zip);
 
 			// ---- Alchemy ----
 			write(recolor(tex(zip, "item/brewing_stand"), metal(), SPRUCE), "item/alchemy_station.png");
@@ -158,50 +151,83 @@ public class CaveGearTextures {
 		return out;
 	}
 
-	// ---- The Nether Blade ----
+	// ---- The Savanna Bow ----
 
-	static BufferedImage netherBlade(BufferedImage sword) {
-		BufferedImage out = recolor(sword, wood(), GOLD);
-		// The blade: nether brick, its two lightest shades (the edge) molten.
-		List<Integer> shades = shades(sword, metal());
-		Map<Integer, Integer> to = new HashMap<>();
-		int n = shades.size();
-		for (int i = 0; i < n; i++) {
-			int rgb = i >= n - 2 ? MOLTEN[i - (n - 2)] : BRICK[(int) Math.round(i * (BRICK.length - 1.0) / Math.max(1, n - 3))];
-			to.put(shades.get(i), rgb);
-		}
-		apply(sword, out, metal(), to);
-		return out;
-	}
+	/** Wood and string of the bow at each temperature, Freezing to Burning. */
+	static final String[] LEVELS = {"freezing", "cold", "neutral", "hot", "burning"};
+	static final int[][] BOW_WOOD = {
+			{0x1E3E66, 0x2E5E8E, 0x4F8FC4, 0x86C2E8, 0xC2E6F8, 0xF2FBFF},   // ice
+			{0x3A3238, 0x5E4E52, 0x8A6E66, 0xAE8C7E, 0xC8AEA2, 0xE0D2CC},   // frosted acacia, grey-blue and pale
+			ACACIA,
+			{0x5A1A0A, 0x8E2C10, 0xC2441A, 0xE2662A, 0xF2903E, 0xFAB860},   // sun-baked, redder
+			{0x3A0A06, 0x7A1A0A, 0xC2340E, 0xF0661A, 0xFFA030, 0xFFE070}};  // glowing like coals
+	static final int[][] BOW_STRING = {
+			{0x9AD4F0, 0xE8F8FF},
+			{0x8A9AA8, 0xC8D4DC},
+			null,                       // vanilla's grey
+			{0xB8742E, 0xE8B060},
+			{0xF08A20, 0xFFE890}};
 
-	/** The blade's molten edge with a glow running up it from the hilt to the tip, again and again. */
-	static void moltenBlade(BufferedImage blade) throws Exception {
-		int period = 10;
-		List<BufferedImage> frames = new ArrayList<>();
-		for (int t = 0; t < period; t++) {
-			BufferedImage f = copy(blade);
-			for (int y = 0; y < 16; y++) {
-				for (int x = 0; x < 16; x++) {
-					int rgb = blade.getRGB(x, y) & 0xFFFFFF;
-					if ((blade.getRGB(x, y) >>> 24) == 0 || (rgb != MOLTEN[0] && rgb != MOLTEN[1])) {
-						continue;
-					}
-					int phase = Math.floorMod(x - y - t, period);
-					int to = phase == 0 ? 0xFFF4B8 : phase <= 2 ? MOLTEN[1] : phase <= 5 ? MOLTEN[0] : 0xC24A14;
-					f.setRGB(x, y, 0xFF000000 | to);
+	/**
+	 * The bow and its three pulling frames at each temperature ({@code savanna_bow_<level>[_pulling_<n>]}): the wood and
+	 * string recoloured; Freezing and Cold have frost along the top of the limbs (all of it when Freezing, every other
+	 * pixel when Cold); Burning's coals pulse.
+	 */
+	static void savannaBow(ZipFile zip) throws Exception {
+		String[] frames = {"bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2"};
+		String[] suffix = {"", "_pulling_0", "_pulling_1", "_pulling_2"};
+		for (int level = 0; level < LEVELS.length; level++) {
+			for (int f = 0; f < frames.length; f++) {
+				BufferedImage bow = tex(zip, "item/" + frames[f]);
+				BufferedImage out = recolor(bow, wood(), BOW_WOOD[level]);
+				if (BOW_STRING[level] != null) {
+					apply(bow, out, metal(), spread(shades(bow, metal()), BOW_STRING[level]));
+				}
+				if (level <= 1) {
+					frost(bow, out, level == 0 ? 1 : 2);
+				}
+				String path = "item/savanna_bow_" + LEVELS[level] + suffix[f];
+				if (level == 4) {
+					// The coals breathe: the wood one shade brighter and back.
+					BufferedImage bright = recolor(bow, wood(), new int[] {0x5A1008, 0xA4240C, 0xE44C14, 0xFF8424, 0xFFC040, 0xFFF0A0});
+					apply(bow, bright, metal(), spread(shades(bow, metal()), BOW_STRING[level]));
+					animated(List.of(out, bright), path, new int[][] {{0, 14}, {1, 10}}, true);
+				} else {
+					write(out, path + ".png");
 				}
 			}
-			frames.add(f);
 		}
-		int[][] order = new int[period][];
-		for (int i = 0; i < period; i++) {
-			order[i] = new int[] {i, 2};
+	}
+
+	/** {@code shades} (darkest first) spread over {@code ramp}. */
+	static Map<Integer, Integer> spread(List<Integer> shades, int[] ramp) {
+		Map<Integer, Integer> to = new HashMap<>();
+		for (int i = 0; i < shades.size(); i++) {
+			to.put(shades.get(i), ramp[(int) Math.round(i * (ramp.length - 1.0) / Math.max(1, shades.size() - 1))]);
 		}
-		animated(frames, "item/nether_blade", order);
+		return to;
+	}
+
+	/** Frost on the wood pixels with nothing above them: every one ({@code every} 1) or every other (2). */
+	static void frost(BufferedImage source, BufferedImage out, int every) {
+		int n = 0;
+		for (int x = 0; x < 16; x++) {
+			for (int y = 1; y < 16; y++) {
+				int argb = source.getRGB(x, y);
+				if ((argb >>> 24) != 0 && wood().test(argb) && (source.getRGB(x, y - 1) >>> 24) == 0 && n++ % every == 0) {
+					out.setRGB(x, y, every == 1 ? 0xFFFFFFFF : 0xFFE4F2FA);
+				}
+			}
+		}
 	}
 
 	/** A vertical strip of {@code frames} and its .mcmeta ({@code order} is {frame, ticks} pairs). */
 	static void animated(List<BufferedImage> frames, String path, int[][] order) throws Exception {
+		animated(frames, path, order, false);
+	}
+
+	/** {@link #animated(List, String, int[][])}, blending between frames when {@code interpolate}. */
+	static void animated(List<BufferedImage> frames, String path, int[][] order, boolean interpolate) throws Exception {
 		BufferedImage strip = new BufferedImage(16, 16 * frames.size(), BufferedImage.TYPE_INT_ARGB);
 		for (int i = 0; i < frames.size(); i++) {
 			for (int y = 0; y < 16; y++) {
@@ -211,7 +237,7 @@ public class CaveGearTextures {
 			}
 		}
 		write(strip, path + ".png");
-		StringBuilder json = new StringBuilder("{\n\t\"animation\": {\n\t\t\"frames\": [");
+		StringBuilder json = new StringBuilder("{\n\t\"animation\": {\n" + (interpolate ? "\t\t\"interpolate\": true,\n" : "") + "\t\t\"frames\": [");
 		for (int i = 0; i < order.length; i++) {
 			json.append(i == 0 ? "" : ", ").append("{\"index\": ").append(order[i][0]).append(", \"time\": ").append(order[i][1]).append("}");
 		}

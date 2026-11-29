@@ -1,0 +1,6 @@
+{
+	"parent": "minecraft:item/handheld",
+	"textures": {
+		"layer0": "frostbound:item/nether_blade_fueled"
+	}
+}

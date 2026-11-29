@@ -58,7 +58,8 @@ import net.minecraft.world.World;
 import java.util.List;
 
 /**
- * The Nether Blade: a sword whose base is unbreakable but which runs on lava. Right-click a lava source with it, or
+ * The Nether Blade: a sword whose base is unbreakable but which runs on lava. Empty it's only a hilt; with charges a
+ * flame burns out of it as the blade (the item model's {@code frostbound:fueled} predicate). Right-click a lava source with it, or
  * craft it with a lava bucket, for 64 charges (128 at most; the bar under it shows them).
  *
  * <ul>
@@ -98,7 +99,7 @@ public final class NetherBlade {
 	public static final Passive PASSIVE = Passives.register(new Passive("molten_edge", Formatting.RED, ITEMS, () -> {
 		FrostboundConfig.NetherBladeOptions c = options();
 		return new Object[] {Passive.number(c.frozenDamage), c.frozenCharges, c.frozenBossCharges, Passive.number(c.chargeChance * 100),
-				c.lavaCharges, c.maxCharges};
+				c.lavaCharges, c.maxCharges, Passive.number(c.emptyDamage)};
 	}));
 
 	private NetherBlade() {}

@@ -1,0 +1,6 @@
+{
+	"parent": "minecraft:item/bow",
+	"textures": {
+		"layer0": "frostbound:item/savanna_bow_hot_pulling_0"
+	}
+}

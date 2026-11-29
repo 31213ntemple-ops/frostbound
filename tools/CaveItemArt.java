@@ -31,6 +31,9 @@ import java.util.Map;
  *  - Concentrate: a slim test tube (the glass and a copper stopper) and its liquid (white, tinted in game) with bubbles
  *    rising.
  *  - Fireglade: the headband (a band of embers round a head, a flame on the front, tails), the robes and the sandals.
+ *  - Nether Blade: two looks. Empty, only the hilt (a nether brick guard, a blaze-rod grip, a cold soot-black mouth);
+ *    fuelled (nether_blade_fueled), the mouth glows and a flame burns out of it in the shape of a blade, flickering
+ *    (animated). The item model picks one by whether it has charges.
  *  - Mushroom Scythe and Chopper, five of each: the tool, then spots, mycelium, sprouts and at the top milestone a
  *    drift of glowing spores (animated). The item model picks one by the Fungi Milestone.
  *
@@ -51,6 +54,7 @@ public class CaveItemArt {
 		concentrate();
 		fireglade();
 		mushroomTools();
+		netherBlade();
 		System.out.println("done");
 	}
 
@@ -69,23 +73,7 @@ public class CaveItemArt {
 				"1=3E0A12", "2=6E1620", "3=9E2228", "4=C83A34", "5=EE7062", "w=F4B8A8",
 				// Veins: the vena cava's tube and rim, and the coronary vessel on the heart
 				"B=4E3E8E", "b=8A7CD0");
-		String[] rows = {
-				"...sAAAs.sAAs...",
-				"..saAAaaAAsaAAs.",
-				"...ssassaaasss..",
-				"......x..X......",
-				"..ww...rR.......",
-				".k43k.gqQg.kkk..",
-				".k43kGDpPDGk455k",
-				"k3445dDDDd45554k",
-				"k34555544554443k",
-				"k3445554b444432k",
-				"k344554b4444322k",
-				".k34444b444332k.",
-				".k3344b4443322k.",
-				"..k334b44322k...",
-				"...k33b4322k....",
-				"....kk221k......"};
+		String[] rows = heartRows();
 		int glow = 0xF6D86A, glowSoft = 0xC8A456;
 		Map<Character, Integer> beat1 = with(base, "2=8A1C26", "3=BC2E30", "4=E0503E", "5=FA8A74", "b=A496E4");
 		Map<Character, Integer> beat2 = with(base, "2=A8242C", "3=D63A38", "4=F26A50", "5=FFB09A", "b=C4B8FF", "w=FFE0D4");
@@ -102,6 +90,82 @@ public class CaveItemArt {
 		frames.add(grid(with(base, "A=B8D45C"), rows));                                          // 9 fading
 		animated(frames, "item/heart_of_the_safari", new int[][] {
 				{0, 24}, {1, 1}, {2, 2}, {1, 1}, {0, 2}, {1, 1}, {2, 2}, {3, 2}, {4, 2}, {5, 2}, {6, 2}, {7, 2}, {8, 3}, {9, 3}});
+	}
+
+	/**
+	 * The heart, taller than it's wide (an egg 11 down and about 8 across, the apex leaning left like a real one), shaded
+	 * from the upper left, a coronary vessel down its front and a vessel stub on its right shoulder; a cap of savanna grass
+	 * and dirt on top, and the acacia growing out of it: trunk segments p (in the dirt), q (the grass), r and the fork x, so the
+	 * pulse can climb them one by one.
+	 */
+	static String[] heartRows() {
+		char[][] g = new char[16][16];
+		for (char[] row : g) {
+			java.util.Arrays.fill(row, '.');
+		}
+		// An egg tilted so the apex leans down and left: wider at the top, 11 tall and 8 or 9 across.
+		double tilt = 0.38, cx = 7.4, cy = 10.2, halfHeight = 5.6, halfWidth = 3.9;
+		for (int y = 5; y < 16; y++) {
+			for (int x = 0; x < 16; x++) {
+				double dx = x - cx, dy = y - cy;
+				double v = -dx * Math.sin(tilt) + dy * Math.cos(tilt), u = dx * Math.cos(tilt) + dy * Math.sin(tilt);
+				double a = halfWidth * (1 - 0.4 * v / halfHeight);
+				if ((u / a) * (u / a) + (v / halfHeight) * (v / halfHeight) <= 1.0) {
+					g[y][x] = '3';
+				}
+			}
+		}
+		// Outline: heart pixels with an empty side.
+		char[][] shape = new char[16][];
+		for (int y = 0; y < 16; y++) {
+			shape[y] = g[y].clone();
+		}
+		for (int y = 5; y < 16; y++) {
+			for (int x = 0; x < 16; x++) {
+				if (shape[y][x] == '.') {
+					continue;
+				}
+				boolean edge = y == 15 || x == 0 || x == 15 || shape[y - 1][x] == '.' || shape[y + 1][x] == '.'
+						|| shape[y][x - 1] == '.' || shape[y][x + 1] == '.';
+				if (edge) {
+					g[y][x] = 'k';
+				} else {
+					// Light from the upper left: 5 nearest, then 4, 3, 2 towards the lower right.
+					double d = Math.hypot(x - 5.0, y - 8.0);
+					g[y][x] = d < 1.6 ? '5' : d < 3.6 ? '4' : d < 5.6 ? '3' : '2';
+				}
+			}
+		}
+		g[8][5] = 'w';                                             // a wet glint
+		int[][] vessel = {{10, 8}, {9, 9}, {9, 10}, {8, 11}, {7, 12}, {6, 13}};
+		for (int[] v : vessel) {
+			if (g[v[1]][v[0]] != 'k') {
+				g[v[1]][v[0]] = 'b';
+			}
+		}
+		// Grass and dirt on top of the heart, the trunk through them, the acacia above.
+		String[] top = {
+				"....sAAs.sAAs...",
+				"...saAAaaAAaAs..",
+				"....ssaassaas...",
+				"......x..X......",
+				"......grRg..ww..",
+				".....GgqQgGk43k.",
+				"......DpPDk32k..",
+				"................"};
+		for (int y = 0; y < top.length; y++) {
+			for (int x = 0; x < 16; x++) {
+				char c = top[y].charAt(x);
+				if (c != '.') {
+					g[y][x] = c;
+				}
+			}
+		}
+		String[] rows = new String[16];
+		for (int y = 0; y < 16; y++) {
+			rows[y] = new String(g[y]);
+		}
+		return rows;
 	}
 
 	// ---- Duplex Crystal ----
@@ -178,14 +242,14 @@ public class CaveItemArt {
 				"......gVVG......",
 				"......gVVG......",
 				".....gVLLVG.....",
-				"...ggLLLLLLGG...",
-				"..gwLLLLLLLLLG..",
-				".gwLLLLLLLLLLLG.",
-				".gwLLLLLLLLLLLG.",
-				".gLLLLLLLLLLLLG.",
-				".gLLLLLLLLLLLLG.",
-				"..GLLLLLLLLLLG..",
-				"...GGLLLLLLGG...",
+				"....gwLLLLLG....",
+				"...gwLLLLLLLG...",
+				"...gwLLLLLLLG...",
+				"...gLLLLLLLLG...",
+				"...gLLLLLLLLG...",
+				"...gLLLLLLLLG...",
+				"...gLLLLLLLLG...",
+				"....GLLLLLLG....",
 				".....GGGGGG....."};
 		BufferedImage marks = grid(p, rows);
 		int[] dream = {0x3A1E8C, 0x7A2EC8, 0xD04CC8, 0xF08AA8, 0x7EE8C8, 0x4AA8E0};
@@ -200,7 +264,7 @@ public class CaveItemArt {
 					if (!liquid && !vapour) {
 						continue;
 					}
-					double dx = x - 7.5, dy = y - 10.5;
+					double dx = x - 7.5, dy = y - 11.0;
 					double angle = Math.atan2(dy, dx) / (2 * Math.PI);
 					double r = Math.sqrt(dx * dx + dy * dy);
 					int band = Math.floorMod((int) Math.floor(angle * 3 + r * 0.45 - t * dream.length / (double) n), dream.length);
@@ -728,6 +792,103 @@ public class CaveItemArt {
 		animated(frames, "item/" + name + "_4", order);
 	}
 
+	// ---- Nether Blade ----
+
+	static void netherBlade() throws Exception {
+		Map<Character, Integer> p = pal(
+				"k=1A0808",
+				"1=2A0C0E", "2=4A1618", "3=6E2224", "4=963430",                // nether brick, dark to light
+				"y=F6D26E", "Y=D8A23A", "o=9A6614",                            // blaze-rod grip
+				"c=2A1A16", "C=4A2A20",                                        // a cold mouth (soot)
+				"e=F06A1A", "E=FFD25A");                                       // a lit mouth
+		// A crossguard two pixels thick across the blade's line, the mouth cupped in its middle, a banded grip, a pommel;
+		// the outline is added round it.
+		String[] hilt = {
+				"................",
+				"................",
+				"................",
+				"................",
+				"................",
+				"................",
+				"...4............",
+				"....4...........",
+				"....24CC........",
+				".....23c........",
+				"....Yy23........",
+				"...yo..23.......",
+				"..oY....12......",
+				".43.............",
+				".31.............",
+				"................"};
+		BufferedImage cold = outline(grid(p, hilt), p.get('k'));
+		write(cold, "item/nether_blade.png");
+		// Lit: the mouth glows, and a flame blade rises from it towards the upper right.
+		BufferedImage lit = outline(grid(with(p, "c=F06A1A", "C=FFD25A"), hilt), p.get('k'));
+		int n = 8;
+		List<BufferedImage> frames = new ArrayList<>();
+		for (int t = 0; t < n; t++) {
+			frames.add(flameBlade(lit, t, n));
+		}
+		int[][] order = new int[n][];
+		for (int i = 0; i < n; i++) {
+			order[i] = new int[] {i, 2};
+		}
+		animated(frames, "item/nether_blade_fueled", order);
+	}
+
+	/**
+	 * Frame {@code t} of {@code n} of the flame blade over {@code hilt}. Coordinates along the blade: s from the mouth
+	 * (7, 8) towards the tip, one a diagonal step; q across it, half a step a pixel. The flame is about as wide as a blade,
+	 * its edge waving up the blade, its length breathing, white-hot along the middle, then yellow, orange and a red rim, and
+	 * a spark leaving the tip now and then.
+	 */
+	static BufferedImage flameBlade(BufferedImage hilt, int t, int n) {
+		BufferedImage f = copy(hilt);
+		double phase = 2 * Math.PI * t / n;
+		double length = 8.3 + 0.7 * Math.sin(phase);
+		for (int y = 0; y < 16; y++) {
+			for (int x = 0; x < 16; x++) {
+				if ((hilt.getRGB(x, y) >>> 24) != 0 && (hilt.getRGB(x, y) & 0xFFFFFF) != 0x1A0808) {
+					continue;
+				}
+				double s = ((x - 7) - (y - 8)) / 2.0, q = ((x - 7) + (y - 8)) / 2.0;
+				if (s < 0 || s > length) {
+					continue;
+				}
+				double rise = Math.min(1.0, (s + 0.5) / 1.5);                        // grows out of the mouth
+				double taper = s < length * 0.5 ? 1.0 : 1.0 - Math.pow((s - length * 0.5) / (length * 0.5), 1.3);
+				double wave = 0.3 * Math.sin(s * 1.9 - phase * 2) + 0.12 * Math.sin(s * 3.3 + phase);
+				double w = (1.2 + wave) * rise * taper;
+				// The wave leans the flame a little to one side, then the other.
+				double lean = 0.25 * Math.sin(s * 1.2 - phase);
+				double edge = w - Math.abs(q - lean * (s / length));
+				if (edge < -0.01) {
+					continue;
+				}
+				// White-hot in the middle, then yellow, orange and a red rim; the tip burns cooler.
+				int heat = edge >= 0.9 ? 3 : edge >= 0.45 ? 2 : edge >= 0.15 ? 1 : 0;
+				if (s > length * 0.8) {
+					heat = Math.max(0, heat - 1);
+				}
+				int rgb = new int[] {0xC63A14, 0xF6861E, 0xFFD24A, 0xFFF6C8}[heat];
+				f.setRGB(x, y, 0xFF000000 | rgb);
+			}
+		}
+		// Sparks drift off the tip, up and to the right.
+		int spark = t % 4;
+		int sx = 14 + (spark >= 2 ? 1 : 0), sy = 1 - spark / 2;
+		if (t < 4 && sx < 16 && sy >= 0 && (f.getRGB(sx, sy) >>> 24) == 0) {
+			f.setRGB(sx, sy, t < 2 ? 0xFFFFD24A : 0xC0F6861E);
+		}
+		if (t >= 4) {
+			int ex = 12 + (t - 4) / 2, ey = 0;
+			if ((f.getRGB(ex, ey) >>> 24) == 0) {
+				f.setRGB(ex, ey, t < 6 ? 0xFFF6861E : 0x90C63A14);
+			}
+		}
+		return f;
+	}
+
 	// ---- Helpers ----
 
 	/** A palette from "c=RRGGBB" (opaque) or "c=AARRGGBB" entries. */
@@ -784,6 +945,27 @@ public class CaveItemArt {
 		for (int y = 0; y < source.getHeight(); y++) {
 			for (int x = 0; x < source.getWidth(); x++) {
 				out.setRGB(x, y, source.getRGB(x, y));
+			}
+		}
+		return out;
+	}
+
+	/** {@code img} with every clear pixel beside an opaque one (not diagonally) filled with {@code argb}. */
+	static BufferedImage outline(BufferedImage img, int argb) {
+		BufferedImage out = copy(img);
+		int[][] sides = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+		for (int y = 0; y < 16; y++) {
+			for (int x = 0; x < 16; x++) {
+				if ((img.getRGB(x, y) >>> 24) != 0) {
+					continue;
+				}
+				for (int[] d : sides) {
+					int nx = x + d[0], ny = y + d[1];
+					if (nx >= 0 && ny >= 0 && nx < 16 && ny < 16 && (img.getRGB(nx, ny) >>> 24) != 0) {
+						out.setRGB(x, y, argb);
+						break;
+					}
+				}
 			}
 		}
 		return out;

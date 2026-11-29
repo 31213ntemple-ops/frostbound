@@ -4,6 +4,8 @@ import com.frostbound.drycaves.DryCaves;
 import com.frostbound.environment.FrostboundClimate;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 
 import java.lang.reflect.Method;
 import java.util.Locale;
@@ -23,6 +25,22 @@ public final class BodyTemperature {
 		/** Hot or Burning. */
 		public boolean isHot() {
 			return this == HOT || this == BURNING;
+		}
+
+		/** The colour the level's name is shown in: aqua, dark aqua, green, gold, red. */
+		public Formatting color() {
+			return switch (this) {
+				case FREEZING -> Formatting.AQUA;
+				case COLD -> Formatting.DARK_AQUA;
+				case NEUTRAL -> Formatting.GREEN;
+				case HOT -> Formatting.GOLD;
+				case BURNING -> Formatting.RED;
+			};
+		}
+
+		/** "Freezing", bold, in the level's colour. */
+		public Text displayName() {
+			return Text.translatable(translationKey()).formatted(Formatting.BOLD, color());
 		}
 
 		/** The lang key of the level's name, {@code temperature.frostbound.<level>}. */

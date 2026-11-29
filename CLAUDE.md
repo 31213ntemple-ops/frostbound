@@ -18,12 +18,21 @@ When in Main Hand: ...                       ← vanilla (enchantments, attribut
 ```
 
 - **Colour of the name:** pick one that fits the material (copper: `Formatting.GOLD`, orange; green, `Formatting.GREEN`, is the other suggested colour).
-- **Description:** short (a sentence, plus a brief extra one if needed, like "Can chain endlessly."), numbers filled in from the config so the tooltip never disagrees with the balance. Write it as "X% chance to ..." and let the wrapper break it.
+- **Description:** no run-on lines. One short statement a line (about 38 characters at most, so it fits without wrapping), lines separated by `\n` in the lang string; the wrapper is only a fallback. Numbers come from the config so the tooltip never disagrees with the balance. A number or word can carry a style (pass a styled `Text` as the arg, e.g. the Savanna Bow's bold, coloured "Right now: **Freezing**"); the rest is grey. Example (the Savanna Bow):
+
+```
+Savanna Winds
+Changes with your temperature.
+Right now: Freezing                          ← BodyTemperature.Level.displayName(): bold, in the level's colour
+Fires 3 arrows that freeze.
+```
+
+  Stats that vanilla would show if it could (a bow's damage and draw time) go under the enchantments as vanilla-style dark green lines with a space in front (" 8-13 Damage", see `client/cavegear/BowStats`), not in the description.
 
 How to add one:
 1. Make an item tag `frostbound:<name>` listing the items that have it (a data pack can add more).
 2. Register it: `Passives.register(new Passive("<name>", Formatting.<COLOUR>, TAG, () -> new Object[] {args...}))`, as a constant on the class that implements the effect (see `copper/Conductivity.PASSIVE`). Use `Passive.number(...)` for the numbers (5, 1.5, not 5.0).
-3. Lang keys in `en_us.json`: `passive.frostbound.<name>` (the name, in title case: "Cold Iron") and `passive.frostbound.<name>.desc` (the description, `%s` for the args, `%%` for a percent sign).
+3. Lang keys in `en_us.json`: `passive.frostbound.<name>` (the name, in title case: "Cold Iron") and `passive.frostbound.<name>.desc` (the description, `%s` for the args, `%%` for a percent sign, `\n` between its lines).
 4. Implement the effect itself in the feature's own package; balance numbers go in `FrostboundConfig` (with a null check in `load`).
 5. GameTests: the effect, plus the title/description text (see `CopperTests.conductivityTooltipText`).
 
@@ -84,4 +93,4 @@ A drop the player should hear about gets the loot function `{"function": "frostb
 - **Ability scrolls** are Trinkets items in Frostbound's own slot group (`data/trinkets/slots/ability/scroll.json`, item tag `frostbound:ability_scrolls`); activation like the Mark of the Pack (C2S payload, checked on the server, saved cooldown, the item cooldown synced for the HUD).
 - **Multiblocks** follow `alchemy/AlchemyStation`: one item that places the parts (with a held preview, `client/alchemy/StationPreview`), the parts as local offsets (x right, y up, z away from the player), a per-world saved index of which blocks belong to which station, and breaking any part (`PlayerBlockBreakEvents.BEFORE`) takes it all down and gives the item back.
 - **Recipes** that take more than one item a slot ("64 acacia logs") are `frostbound:crafting_counted` (`crafting/CountedShapedRecipe`); anything with one a slot stays a vanilla shaped recipe. Only the alchemy station's recipe is still a placeholder until the user sets it.
-- Textures: hand-drawn items are pixel grids in `tools/CaveItemArt.java` (a palette per sprite; animated ones as frame strips with an `.mcmeta`), recolours in `tools/CaveGearTextures.java`; edit and re-run. Art should be sharp, detailed and interesting to hold: an outline, three or four shades lit from the upper left, and an animation for the important items (a beat, a glint, a flow), the rest still.
+- Textures: hand-drawn items are pixel grids in `tools/CaveItemArt.java` (a palette per sprite; animated ones as frame strips with an `.mcmeta`), recolours in `tools/CaveGearTextures.java`; edit and re-run. An item whose state matters shows it (the Nether Blade's flame only while fuelled, the Savanna Bow's wood by temperature): an item model override on a predicate registered in `client/cavegear/CaveGearClient`, the variants drawn by the same tools. Art should be sharp, detailed and interesting to hold: an outline, three or four shades lit from the upper left, and an animation for the important items (a beat, a glint, a flow), the rest still.
