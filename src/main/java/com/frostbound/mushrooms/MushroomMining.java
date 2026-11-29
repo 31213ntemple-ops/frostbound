@@ -20,6 +20,8 @@ import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
+import net.minecraft.world.BlockView;
+import com.frostbound.cavegear.MushroomTools;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -134,6 +136,47 @@ public final class MushroomMining {
 		return speed < 4 ? blocks.wood : speed < 6 ? blocks.stone : speed < 8 ? blocks.iron : speed < 9 ? blocks.diamond : blocks.netherite;
 	}
 
+	// ---- Mushroom break power ----
+
+	/**
+	 * Mushroom break power on cap blocks: how many one break takes. A hoe's ({@link #hoeBlocks}, or the
+	 * Mushroom Scythe's own) plus its Fungi Milestone and Fungal Harvest; 1 for anything that isn't a hoe.
+	 */
+	public static int capBreakPower(ItemStack stack) {
+		if (!stack.isIn(ItemTags.HOES)) {
+			return 1;
+		}
+		int base = stack.getItem() instanceof MushroomTools.MushroomTool tool ? tool.baseBreakPower() : hoeBlocks(stack);
+		return Math.max(1, base + MushroomTools.bonusBreakPower(stack));
+	}
+
+	/**
+	 * Mushroom break power on the stem's active layer: an axe's {@code axeBreakPower} (or the Mushroom Chopper's
+	 * own) plus its Fungi Milestone and Fungal Harvest; 1 for anything that isn't an axe.
+	 */
+	public static int stemBreakPower(ItemStack stack) {
+		if (!stack.isIn(ItemTags.AXES)) {
+			return 1;
+		}
+		int base = stack.getItem() instanceof MushroomTools.MushroomTool tool ? tool.baseBreakPower() : options().axeBreakPower;
+		return Math.max(1, base + MushroomTools.bonusBreakPower(stack));
+	}
+
+	/** The break power to show in a tooltip: a hoe's on caps, an axe's on stems, 0 for anything else. */
+	public static int shownBreakPower(ItemStack stack) {
+		return stack.isIn(ItemTags.HOES) ? capBreakPower(stack) : stack.isIn(ItemTags.AXES) ? stemBreakPower(stack) : 0;
+	}
+
+	/**
+	 * Breaking progress a player's mushroom mining speed bonus (the Fireglade set's) adds on a giant mushroom block
+	 * each tick: the bonus is added to the tool's mining speed, so it's bonus / hardness / 30 like vanilla's.
+	 */
+	public static float bonusDelta(PlayerEntity player, BlockState state, BlockView world, BlockPos pos) {
+		double bonus = com.frostbound.cavegear.Fireglade.mushroomMiningSpeed(player);
+		float hardness = state.getHardness(world, pos);
+		return bonus <= 0 || hardness <= 0 ? 0.0f : (float) (bonus / hardness / 30.0);
+	}
+
 	// ---- Carving the cap, sweeping the stem ----
 
 	/**
@@ -169,26 +212,34 @@ public final class MushroomMining {
 		return found;
 	}
 
-	/** An axe broke an active stem block at {@code pos}: the rest of that layer within {@code radius} (across) breaks too. */
-	public static int sweep(ServerWorld world, BlockPos pos, Entity breaker, double radius) {
+	/**
+	 * An axe broke an active stem block at {@code pos}: {@code count - 1} more of that layer's active blocks break
+	 * too, the nearest first (with 5, the four beside it). Returns how many more broke.
+	 */
+	public static int sweep(ServerWorld world, BlockPos pos, Entity breaker, int count) {
 		Mushroom m = GiantMushrooms.find(world, pos);
 		int layer = m == null ? -1 : pos.getY() - m.origin.getY();
-		if (m == null || radius <= 0 || layer < 0 || layer >= m.layers()) {
+		if (m == null || count <= 1 || layer < 0 || layer >= m.layers()) {
 			return 0;
 		}
-		double r2 = radius * radius;
 		int start = m.layerStart(layer), end = m.layerStart(layer + 1);
-		long[] targets = new long[end - start];
-		int found = 0;
+		List<long[]> candidates = new ArrayList<>(end - start);
 		BlockPos.Mutable p = new BlockPos.Mutable();
 		for (int i = start; i < end; i++) {
 			m.stem(i, p);
-			if (!p.equals(pos) && p.getSquaredDistance(pos) <= r2) {
+			if (!p.equals(pos)) {
 				BlockState state = world.getBlockState(p);
 				if (state.isOf(GiantMushrooms.STEM) && state.get(GiantStemBlock.ACTIVE)) {
-					targets[found++] = p.asLong();
+					candidates.add(new long[] {(long) p.getSquaredDistance(pos), i, p.asLong()});
 				}
 			}
+		}
+		// Nearest first; ties in the order the layer lists its blocks.
+		candidates.sort(Comparator.<long[]>comparingLong(c -> c[0]).thenComparingLong(c -> c[1]));
+		int found = Math.min(count - 1, candidates.size());
+		long[] targets = new long[found];
+		for (int i = 0; i < found; i++) {
+			targets[i] = candidates.get(i)[2];
 		}
 		harvest(world, targets, found, breaker);
 		return found;

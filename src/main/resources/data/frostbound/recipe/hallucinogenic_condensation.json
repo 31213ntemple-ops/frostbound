@@ -1,0 +1,24 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "misc",
+	"pattern": [
+		"SSS",
+		"SDS",
+		"SSS"
+	],
+	"key": {
+		"S": {
+			"ingredient": {
+				"item": "frostbound:mushroom_sample"
+			},
+			"count": 12
+		},
+		"D": {
+			"item": "frostbound:duplex_crystal"
+		}
+	},
+	"result": {
+		"id": "frostbound:hallucinogenic_condensation",
+		"count": 1
+	}
+}

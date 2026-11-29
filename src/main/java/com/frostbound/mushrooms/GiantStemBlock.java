@@ -43,7 +43,7 @@ public class GiantStemBlock extends Block {
 	@Override
 	protected float calcBlockBreakingDelta(BlockState state, PlayerEntity player, BlockView world, BlockPos pos) {
 		FrostboundConfig.GiantMushroomOptions options = FrostboundConfig.get().giantMushrooms;
-		float delta = super.calcBlockBreakingDelta(state, player, world, pos);
+		float delta = super.calcBlockBreakingDelta(state, player, world, pos) + MushroomMining.bonusDelta(player, state, world, pos);
 		if (!state.get(ACTIVE)) {
 			delta *= (float) options.inactiveLayerSpeed;
 		}

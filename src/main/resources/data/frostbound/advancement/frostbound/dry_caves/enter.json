@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/root",
+	"display": {
+		"icon": {
+			"id": "minecraft:acacia_sapling"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.enter.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.enter.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"entered": {
+			"trigger": "minecraft:location",
+			"conditions": {
+				"player": {
+					"location": {
+						"biomes": "frostbound:dry_forested_caves"
+					}
+				}
+			}
+		}
+	}
+}

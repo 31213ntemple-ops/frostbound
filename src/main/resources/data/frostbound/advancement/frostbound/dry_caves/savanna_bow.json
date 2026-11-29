@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/enter",
+	"display": {
+		"icon": {
+			"id": "frostbound:savanna_bow"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.savanna_bow.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.savanna_bow.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"bow": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": "frostbound:savanna_bow"
+					}
+				]
+			}
+		}
+	}
+}

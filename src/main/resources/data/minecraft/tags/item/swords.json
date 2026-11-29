@@ -1,6 +1,7 @@
 {
 	"replace": false,
 	"values": [
-		"frostbound:copper_sword"
+		"frostbound:copper_sword",
+		"frostbound:nether_blade"
 	]
 }

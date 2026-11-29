@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/wither_mage",
+	"display": {
+		"icon": {
+			"id": "minecraft:shield"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.warband.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.warband.description"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"warband": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "warband"
+			}
+		}
+	}
+}

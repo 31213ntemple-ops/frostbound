@@ -1,0 +1,32 @@
+{
+	"parent": "minecraft:item/handheld",
+	"textures": {
+		"layer0": "frostbound:item/mushroom_chopper"
+	},
+	"overrides": [
+		{
+			"predicate": {
+				"frostbound:milestone": 0.25
+			},
+			"model": "frostbound:item/mushroom_chopper_1"
+		},
+		{
+			"predicate": {
+				"frostbound:milestone": 0.5
+			},
+			"model": "frostbound:item/mushroom_chopper_2"
+		},
+		{
+			"predicate": {
+				"frostbound:milestone": 0.75
+			},
+			"model": "frostbound:item/mushroom_chopper_3"
+		},
+		{
+			"predicate": {
+				"frostbound:milestone": 1.0
+			},
+			"model": "frostbound:item/mushroom_chopper_4"
+		}
+	]
+}

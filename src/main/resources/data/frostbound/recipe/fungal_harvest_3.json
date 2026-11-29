@@ -1,0 +1,31 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "misc",
+	"pattern": [
+		"SSS",
+		"STS",
+		"SSS"
+	],
+	"key": {
+		"S": {
+			"ingredient": {
+				"item": "frostbound:mushroom_sample"
+			},
+			"count": 16
+		},
+		"T": {
+			"item": "frostbound:ancient_tome"
+		}
+	},
+	"result": {
+		"id": "minecraft:enchanted_book",
+		"count": 1,
+		"components": {
+			"minecraft:stored_enchantments": {
+				"levels": {
+					"frostbound:fungal_harvest": 3
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,19 @@
+{
+	"variants": {
+		"facing=north": {
+			"model": "frostbound:block/distillation_machine"
+		},
+		"facing=east": {
+			"model": "frostbound:block/distillation_machine",
+			"y": 90
+		},
+		"facing=south": {
+			"model": "frostbound:block/distillation_machine",
+			"y": 180
+		},
+		"facing=west": {
+			"model": "frostbound:block/distillation_machine",
+			"y": 270
+		}
+	}
+}

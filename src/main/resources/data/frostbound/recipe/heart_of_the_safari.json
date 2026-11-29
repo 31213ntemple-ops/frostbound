@@ -1,0 +1,27 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "misc",
+	"pattern": [
+		" A ",
+		"ALA",
+		" A "
+	],
+	"key": {
+		"A": {
+			"ingredient": {
+				"tag": "minecraft:acacia_logs"
+			},
+			"count": 64
+		},
+		"L": {
+			"ingredient": {
+				"item": "frostbound:living_wood"
+			},
+			"count": 64
+		}
+	},
+	"result": {
+		"id": "frostbound:heart_of_the_safari",
+		"count": 1
+	}
+}

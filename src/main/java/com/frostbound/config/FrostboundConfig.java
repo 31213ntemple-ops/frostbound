@@ -355,6 +355,177 @@ public final class FrostboundConfig {
 		public double cooldownSeconds = 60.0;
 	}
 
+	public DryCavesOptions dryCaves = new DryCavesOptions();
+
+	/**
+	 * Dry Forested Caves: the hot cavern biome deep under the snow, its Nether fortress ruins, the wither skeleton
+	 * variants and the Wither Mage. 20 ticks = 1 second.
+	 */
+	public static final class DryCavesOptions {
+		/** The biome generates in new chunks (needs a restart; already generated chunks keep what they have). */
+		public boolean generate = true;
+		/**
+		 * Tough As Nails temperature anywhere in the biome: ICY, COLD, NEUTRAL, WARM or HOT. TAN ignores biomes
+		 * underground, so without this the caves would feel like any other cave.
+		 */
+		public String temperature = "HOT";
+		/** Compressed Coal's furnace burn time (coal is 1600, 8 items; a coal block 16000). */
+		public int compressedCoalBurnTicks = 8000;
+		/** How far a blaze in the caves notices players, in blocks (vanilla blazes: 48). */
+		public double blazeFollowRange = 20.0;
+		/**
+		 * Wither skeleton variants spawn round the Nether ruins (nowhere else in the caves) where block light is at most
+		 * this. 15 = whatever the light, like a Nether fortress (the ruins' fire lights them up).
+		 */
+		public int maxSpawnBlockLight = 15;
+		/** Wither Mage: time between casts, and how close an ally must be to count (hurt below half health) and be healed. */
+		public int mageCooldownTicks = 300;
+		public double mageRange = 10.0;
+		/** Wither Mage: allies healed per cast, and how much each (2 = one heart). */
+		public int mageHealTargets = 2;
+		public float mageHealAmount = 10.0f;
+		/** Wither Mage: the tell (staff raised, it stands still) and the recovery after the cast (an opening). */
+		public int mageTellTicks = 25;
+		public int mageRecoveryTicks = 20;
+		/** Wither Mage: most Wither Minions one mage keeps alive at once (it still heals once it has this many). */
+		public int mageMaxMinions = 3;
+		/** Warbands (a Mage, its Soldiers and Archers): how many of each come with a Mage, how far apart bands spawn. */
+		public int bandSoldiers = 2;
+		public int bandArchers = 2;
+		public double bandSpacing = 48.0;
+		/** Soldiers: damage taken from arrows while their Mage lives (0.4 = 40%, their shields take the rest). */
+		public float soldierProjectileDamage = 0.4f;
+		/** Soldiers hold a line this far in front of the Mage, and break it to charge anyone this close. */
+		public double lineDistance = 3.0;
+		public double engageRange = 4.5;
+		/** The Mage keeps this far from its target while it has Soldiers. */
+		public double mageKeepBack = 10.0;
+		/** Volleys: time between them, the draw (the tell, after the Mage's horn), arrows each Archer looses, the recovery. */
+		public int volleyCooldownTicks = 160;
+		public int volleyTellTicks = 24;
+		public int volleyArrows = 3;
+		public int volleyRecoveryTicks = 30;
+		/** When the Mage falls: how long the rest are staggered (Slowness II, Weakness). */
+		public int leaderlessTicks = 120;
+	}
+
+	/** The gear made from the Dry Forested Caves: Fireglade armour, the mushroom tools, the Nether Blade, the Savanna Bow. */
+	public CaveGearOptions caveGear = new CaveGearOptions();
+
+	public static final class CaveGearOptions {
+		/** Fireglade pieces that make one step cooler for Tough As Nails (the set is 3: all three, one step). */
+		public int firegladePiecesPerCoolingStep = 3;
+		/** The Fireglade set bonus (all pieces, while Hot or Burning): armour, attack speed and mushroom mining speed added. */
+		public double firegladeArmor = 12.0;
+		public double firegladeAttackSpeed = 0.3;
+		/** Added to the tool's mining speed on giant mushroom blocks (an iron tool is 6). */
+		public double firegladeMushroomSpeed = 5.0;
+
+		/** Mushroom break power (giant mushroom blocks one break takes) of the Mushroom Scythe and Mushroom Chopper. */
+		public int scytheBreakPower = 6;
+		public int chopperBreakPower = 6;
+		/** Fungi Milestone: +1 break power for every this many mushroom blocks the tool has mined, up to milestoneMaxBonus. */
+		public int milestoneBlocks = 250;
+		public int milestoneMaxBonus = 4;
+		/** Fungal Harvest: break power per level, on any hoe or axe. */
+		public int fungalHarvestPerLevel = 1;
+
+		public NetherBladeOptions netherBlade = new NetherBladeOptions();
+		public SavannaBowOptions savannaBow = new SavannaBowOptions();
+		public IceBoundOptions iceBound = new IceBoundOptions();
+	}
+
+	/** The Nether Blade: unbreakable, fed lava for charges. */
+	public static final class NetherBladeOptions {
+		/** Attack damage against mobs that aren't Frozen, and against Frozen mobs. */
+		public double damage = 4.0;
+		public double frozenDamage = 8.0;
+		/** Attack damage with no charges left. */
+		public double emptyDamage = 1.0;
+		/** Chance a hit on a mob that isn't Frozen uses one charge. */
+		public double chargeChance = 0.5;
+		/** Charges a hit on a Frozen mob uses, and on a Frozen boss (the tag frostbound:bosses). */
+		public int frozenCharges = 2;
+		public int frozenBossCharges = 4;
+		/** How long a Frozen mob burns when hit (Fire Aspect III: 12). */
+		public int frozenFireSeconds = 12;
+		/** Charges a lava source block or a lava bucket adds, and the most it holds. */
+		public int lavaCharges = 64;
+		public int maxCharges = 128;
+	}
+
+	/** The Savanna Bow: what it does at each Tough As Nails temperature. */
+	public static final class SavannaBowOptions {
+		/** Draw speed (1 = a normal bow; under 1 slower). */
+		public double freezingDraw = 0.6;
+		public double coldDraw = 0.8;
+		public double neutralDraw = 1.0;
+		public double hotDraw = 1.3;
+		public double burningDraw = 1.6;
+		/** Arrows each shot, Freezing and Cold (one arrow used; the others can't be picked up). */
+		public int freezingArrows = 3;
+		public int coldArrows = 2;
+		/** Degrees between the arrows of one shot. */
+		public double spreadDegrees = 8.0;
+		/** Cold: Slowness on hit. */
+		public int slownessSeconds = 3;
+		public int slownessLevel = 2;
+		/** Neutral: enemies an arrow passes through. */
+		public int neutralPierce = 1;
+		/** Hot and Burning: ticks of burn damage on hit (one a second). */
+		public int hotBurnTicks = 2;
+		public int burningBurnTicks = 4;
+		/** Damage of its arrows before speed (a normal bow's are 2). */
+		public double arrowDamage = 2.5;
+	}
+
+	/** Freezing (the Savanna Bow while Freezing): first a mob is rooted in ice, then a second hit encases it. */
+	public static final class IceBoundOptions {
+		/** The first hit: rooted, can't move or act. */
+		public int rootTicks = 25;
+		/** How long after the first hit a second one still encases the mob. */
+		public int chillTicks = 120;
+		/** The second hit: encased in a block of ice. */
+		public int encaseTicks = 80;
+		/** The next hit on an encased mob does this much and breaks it out. */
+		public double shatterMultiplier = 1.5;
+	}
+
+	/** The Vision Dash ability scroll. */
+	public VisionDashOptions visionDash = new VisionDashOptions();
+
+	public static final class VisionDashOptions {
+		/** How far the dash goes, in blocks (less if a wall is in the way). */
+		public double distance = 4.0;
+		/** Invulnerable for this long from the dash. */
+		public int invulnerableTicks = 8;
+		public double cooldownSeconds = 6.0;
+		/** The vision left behind: how long it lasts and how far it draws mobs from. */
+		public double visionSeconds = 10.0;
+		public double lureRadius = 16.0;
+	}
+
+	/** The alchemy station: the Distillation Machine and the Mixing Cauldron. */
+	public AlchemyOptions alchemy = new AlchemyOptions();
+
+	public static final class AlchemyOptions {
+		/** A Distillation Machine modifier slot counts with this much redstone (duration) or Luminescence (potency) in it. */
+		public int redstonePerSlot = 12;
+		public int luminescencePerSlot = 6;
+		/** Each redstone slot adds this many seconds; each Luminescence slot this much strength (0.125 = 12.5%). */
+		public int secondsPerRedstoneSlot = 30;
+		public double potencyPerLuminescenceSlot = 0.125;
+		/** Mushroom Samples needed for 1 to 8 modifier slots. */
+		public int[] sampleCosts = {3, 6, 9, 12, 18, 24, 30, 42};
+		/** Spores a concentrate costs: sporeBase × sporeGrowth ^ slots used, rounded up. */
+		public double sporeBase = 50.0;
+		public double sporeGrowth = 1.2;
+		/** Mixing Cauldron: share of each effect's duration a blend keeps, for 2, 3, 4 and 5 potions. */
+		public double[] blendKeeps = {0.40, 0.45, 0.50, 0.55};
+		/** Spores per potion to blend them. */
+		public int blendSporesPerPotion = 20;
+	}
+
 	public GiantMushroomOptions giantMushrooms = new GiantMushroomOptions();
 
 	/** Giant mushrooms: the cap (hoe, sprouts) and stem (axe, layer by layer) minigames. 20 ticks = 1 second. */
@@ -373,8 +544,11 @@ public final class FrostboundConfig {
 		/** Stem blocks in the active (top) layer: an axe takes 30 × hardness / axe speed ticks (iron 7.5, wood 22.5). */
 		public float stemHardness = 1.5f;
 		public int stemMinBreakTicks = 4;
-		/** An axe on the active layer also breaks that layer's blocks within this many blocks (1 = the four beside it). 0 = one at a time. */
-		public double stemSweepRadius = 1.0;
+		/**
+		 * Mushroom break power of an axe (any but the Mushroom Chopper): a break on the active layer takes this many of
+		 * that layer's blocks, the one hit and the nearest others (5 = the four beside it). 1 = one at a time.
+		 */
+		public int axeBreakPower = 5;
 		/** How fast the stem's other layers (and all of it while any cap is left) mine, next to the active layer. */
 		public double inactiveLayerSpeed = 0.05;
 		/** How long a sprout waits before it bursts. */
@@ -540,6 +714,34 @@ public final class FrostboundConfig {
 				}
 				if (config.giantMushrooms.hoeBlocks == null) {
 					config.giantMushrooms.hoeBlocks = new HoeBlocks();
+				}
+				if (config.dryCaves == null) {
+					config.dryCaves = new DryCavesOptions();
+				}
+				if (config.caveGear == null) {
+					config.caveGear = new CaveGearOptions();
+				}
+				if (config.caveGear.netherBlade == null) {
+					config.caveGear.netherBlade = new NetherBladeOptions();
+				}
+				if (config.caveGear.savannaBow == null) {
+					config.caveGear.savannaBow = new SavannaBowOptions();
+				}
+				if (config.caveGear.iceBound == null) {
+					config.caveGear.iceBound = new IceBoundOptions();
+				}
+				if (config.visionDash == null) {
+					config.visionDash = new VisionDashOptions();
+				}
+				if (config.alchemy == null) {
+					config.alchemy = new AlchemyOptions();
+				}
+				AlchemyOptions fresh = new AlchemyOptions();
+				if (config.alchemy.sampleCosts == null || config.alchemy.sampleCosts.length < 8) {
+					config.alchemy.sampleCosts = fresh.sampleCosts;
+				}
+				if (config.alchemy.blendKeeps == null || config.alchemy.blendKeeps.length < 4) {
+					config.alchemy.blendKeeps = fresh.blendKeeps;
 				}
 			} catch (IOException | JsonParseException e) {
 				Frostbound.LOGGER.error("Could not read {}, using defaults", file, e);

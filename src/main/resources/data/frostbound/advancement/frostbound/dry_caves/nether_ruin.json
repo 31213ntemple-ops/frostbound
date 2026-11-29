@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/enter",
+	"display": {
+		"icon": {
+			"id": "minecraft:nether_bricks"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.nether_ruin.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.nether_ruin.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"ruin": {
+			"trigger": "minecraft:location",
+			"conditions": {
+				"player": {
+					"location": {
+						"structures": "frostbound:nether_ruin"
+					}
+				}
+			}
+		}
+	}
+}

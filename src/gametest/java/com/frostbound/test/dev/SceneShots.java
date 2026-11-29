@@ -13,6 +13,8 @@ import com.frostbound.client.blockbench.BlockbenchModels;
 import com.frostbound.addons.FlameExtract;
 import com.frostbound.addons.GearAddons;
 import com.frostbound.copper.CopperGear;
+import com.frostbound.drycaves.CavernShape;
+import com.frostbound.drycaves.DryCaves;
 import com.frostbound.habanero.Habaneros;
 import com.frostbound.imbuement.FrostTier;
 import com.frostbound.imbuement.FrostTiers;
@@ -84,6 +86,12 @@ import java.util.function.Consumer;
 public class SceneShots implements ClientModInitializer {
 	private record Step(int delay, Consumer<MinecraftServer> serverAction, Consumer<MinecraftClient> clientAction, String shot) {}
 
+	/** While set and false, the scene waits (e.g. for a slow search on the server thread to finish). */
+	private volatile java.util.function.BooleanSupplier waitFor = () -> true;
+
+	/** gradlew runScenes -PscenesOnly=drycaves: a real (not flat) world, to find and shoot the Dry Forested Caves. */
+	private static final boolean DRY_CAVES = "drycaves".equals(System.getProperty("frostbound.scenes.only"));
+
 	private final List<Step> steps = new ArrayList<>();
 	private boolean started;
 	private int step;
@@ -107,13 +115,17 @@ public class SceneShots implements ClientModInitializer {
 				client.options.pauseOnLostFocus = false;
 				LevelInfo info = new LevelInfo("frostbound-scenes-" + System.currentTimeMillis(), GameMode.CREATIVE, false, Difficulty.NORMAL,
 						true, new GameRules(), ModResourcePackUtil.createDefaultDataConfiguration());
-				client.createIntegratedServerLoader().createAndStart(info.getLevelName(), info, new GeneratorOptions(12345L, false, false),
-						registries -> registries.get(RegistryKeys.WORLD_PRESET).entryOf(WorldPresets.FLAT).value().createDimensionsRegistryHolder(),
+				client.createIntegratedServerLoader().createAndStart(info.getLevelName(), info, new GeneratorOptions(12345L, DRY_CAVES, false),
+						registries -> registries.get(RegistryKeys.WORLD_PRESET).entryOf(DRY_CAVES ? WorldPresets.DEFAULT : WorldPresets.FLAT)
+								.value().createDimensionsRegistryHolder(),
 						client.currentScreen);
 			}
 			return;
 		}
 		if (client.world == null || client.player == null || client.getServer() == null || this.step >= this.steps.size()) {
+			return;
+		}
+		if (!this.waitFor.getAsBoolean()) {
 			return;
 		}
 		Step current = this.steps.get(this.step);
@@ -149,6 +161,10 @@ public class SceneShots implements ClientModInitializer {
 	}
 
 	private void plan() {
+		if (DRY_CAVES) {
+			this.planDryCaves();
+			return;
+		}
 		// Settle in: daytime, no weather, no HUD.
 		this.add(60, server -> {
 			ServerWorld world = server.getOverworld();
@@ -608,6 +624,262 @@ public class SceneShots implements ClientModInitializer {
 	}
 
 	/** Puts the (spectating) player's camera at a spot relative to the ground, looking along yaw/pitch. */
+	/**
+	 * The Dry Forested Caves in a real world (seed 12345): finds a spot deep inside a cavern and the nearest ruin,
+	 * then shoots the floor, the roof, the ledges, the ruin, the wither skeletons and the surface over it. Logs how
+	 * long the chunks round the cavern took to generate.
+	 */
+	private void planDryCaves() {
+		BlockPos[] found = new BlockPos[4]; // cavern floor, a high ledge, the ruin's centre, a surface marker
+		CavernShape[] shape = new CavernShape[1];
+		this.add(40, server -> {
+			command(server, "gamerule doDaylightCycle false");
+			command(server, "gamerule doWeatherCycle false");
+			command(server, "gamerule doMobSpawning false");
+			command(server, "gamerule doFireTick false");
+			command(server, "time set 6000");
+			ServerWorld world = server.getOverworld();
+			var generator = world.getChunkManager().getChunkGenerator();
+			shape[0] = CavernShape.of(generator.getBiomeSource(), world.getChunkManager().getNoiseConfig().getMultiNoiseSampler());
+			// The nearest patch of the biome at cavern height, on a 64-block grid.
+			var source = generator.getBiomeSource();
+			var sampler = world.getChunkManager().getNoiseConfig().getMultiNoiseSampler();
+			BlockPos near = null;
+			for (int r = 0; r <= 100 && near == null; r++) {
+				for (int dx = -r; dx <= r && near == null; dx++) {
+					for (int dz = -r; dz <= r; dz++) {
+						if (Math.max(Math.abs(dx), Math.abs(dz)) == r
+								&& source.getBiome(dx * 16, CavernShape.SAMPLE_Y >> 2, dz * 16, sampler).matchesKey(DryCaves.BIOME)
+								&& shape[0].openness(dx * 64, dz * 64) > 0.97) {
+							near = new BlockPos(dx * 64, CavernShape.SAMPLE_Y, dz * 64);
+							break;
+						}
+					}
+				}
+			}
+			if (near == null) {
+				Frostbound.LOGGER.error("Scene: no Dry Forested Caves within 6400 blocks");
+				return;
+			}
+			for (int r = 0; r <= 192 && found[0] == null; r += 8) {
+				for (int dx = -r; dx <= r && found[0] == null; dx += 8) {
+					for (int dz = -r; dz <= r; dz += 8) {
+						if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
+							continue;
+						}
+						int x = near.getX() + dx, z = near.getZ() + dz;
+						CavernShape.Column c = shape[0].column(x, z);
+						if (c.tier() == CavernShape.Tier.FLOOR && c.room() >= 20 && shape[0].openness(x, z) > 0.97) {
+							found[0] = new BlockPos(x, c.floor(), z);
+							break;
+						}
+					}
+				}
+			}
+			if (found[0] == null) {
+				found[0] = near;
+			}
+			for (int r = 8; r <= 96 && found[1] == null; r += 2) {
+				for (int a = 0; a < 360; a += 10) {
+					int x = found[0].getX() + (int) (Math.cos(Math.toRadians(a)) * r), z = found[0].getZ() + (int) (Math.sin(Math.toRadians(a)) * r);
+					CavernShape.Column c = shape[0].column(x, z);
+					if (c.tier() == CavernShape.Tier.HIGH_LEDGE) {
+						found[1] = new BlockPos(x, c.floor(), z);
+						break;
+					}
+				}
+			}
+			int spots = 0;
+			for (int cx = -40; cx <= 40; cx++) {
+				for (int cz = -40; cz <= 40; cz++) {
+					if (com.frostbound.drycaves.ruins.NetherRuinStructure.spot(shape[0],
+							new net.minecraft.util.math.ChunkPos((found[0].getX() >> 4) + cx, (found[0].getZ() >> 4) + cz)).isPresent()) {
+						spots++;
+					}
+				}
+			}
+			Frostbound.LOGGER.info("Scene: {} of 6561 chunks round the cavern could hold a ruin", spots);
+			var ruin = world.getRegistryManager().get(RegistryKeys.STRUCTURE).getEntry(Frostbound.id("nether_ruin")).orElseThrow();
+			var located = generator.locateStructure(world, net.minecraft.registry.entry.RegistryEntryList.of(ruin), found[0], 80, false);
+			if (located != null) {
+				BlockPos start = located.getFirst();
+				int x = (start.getX() & ~15) + 8, z = (start.getZ() & ~15) + 8;
+				found[2] = new BlockPos(x, shape[0].column(x, z).floor() + 1, z);
+			}
+			Frostbound.LOGGER.info("Scene: Dry Forested Caves near {}: cavern floor {}, high ledge {}, ruin {}", near, found[0], found[1], found[2]);
+			// Generate the chunks round the cavern now, timed.
+			long t0 = System.nanoTime();
+			for (int cx = -4; cx <= 4; cx++) {
+				for (int cz = -4; cz <= 4; cz++) {
+					world.getChunk((found[0].getX() >> 4) + cx, (found[0].getZ() >> 4) + cz);
+				}
+			}
+			Frostbound.LOGGER.info("Scene: 81 chunks round the cavern generated in {} ms", (System.nanoTime() - t0) / 1_000_000);
+			// A patch of sand breaking through the snow up top (the surface marker), nearest the middle.
+			int markers = 0, bare = 0;
+			for (int dx = -64; dx <= 64; dx++) {
+				for (int dz = -64; dz <= 64; dz++) {
+					int x = found[0].getX() + dx, z = found[0].getZ() + dz;
+					BlockPos top = new BlockPos(x, world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z);
+					if (world.getBlockState(top).isIn(net.minecraft.registry.tag.BlockTags.SAND)) {
+						markers++;
+						boolean tree = false;
+						for (BlockPos p : BlockPos.iterate(top.add(-4, 1, -4), top.add(4, 2, 4))) {
+							tree |= world.getBlockState(p).isOf(Blocks.ACACIA_LOG);
+						}
+						if (!tree) {
+							bare++;
+							continue;
+						}
+						// Out in the open (no leaves over it) shows best.
+						if (world.getTopY(Heightmap.Type.MOTION_BLOCKING, x, z) - 1 != top.getY()) {
+							continue;
+						}
+						if (found[3] == null || top.getSquaredDistance(found[0]) < found[3].getSquaredDistance(found[0])) {
+							found[3] = top;
+						}
+					}
+				}
+			}
+			Frostbound.LOGGER.info("Scene: {} bare sand columns on the surface over the cavern ({} with no acacia within 4), nearest with one {}",
+					markers, bare, found[3]);
+			this.look(server, found[0].getX() + 0.5, found[0].getY() + 3.5, found[0].getZ() + 0.5, 0, 5);
+			this.waitFor = () -> true;
+		}, client -> {
+			this.waitFor = () -> false;
+			client.options.hudHidden = true;
+			client.options.setPerspective(Perspective.FIRST_PERSON);
+		}, null);
+		this.add(300, server -> { }, client -> { }, "50_drycaves_floor");
+		// What /locate biome does (the same search, from spawn), and what's at the spot it gives.
+		BlockPos[] located = new BlockPos[1];
+		this.add(5, server -> {
+			ServerWorld world = server.getOverworld();
+			var hit = world.locateBiome(b -> b.matchesKey(DryCaves.BIOME), new BlockPos(0, 64, 0), 6400, 32, 64);
+			if (hit == null) {
+				Frostbound.LOGGER.error("Scene: /locate biome found no Dry Forested Caves");
+				return;
+			}
+			BlockPos at = hit.getFirst();
+			world.getChunk(at);
+			int air = 0;
+			for (int y = at.getY(); y < at.getY() + 20; y++) {
+				air += world.getBlockState(at.withY(y)).isAir() ? 1 : 0;
+			}
+			Frostbound.LOGGER.info("Scene: /locate biome -> {}: biome there {}, standing on {}, {} of the 20 blocks over it air",
+					at, world.getBiome(at).getKey().map(k -> k.getValue().toString()).orElse("?"), world.getBlockState(at.down()), air);
+			located[0] = at.up(2);
+			// Face the way the cavern opens up most.
+			float yaw = 0;
+			double best = -1;
+			for (int a = 0; a < 360; a += 45) {
+				double open = shape[0].openness(at.getX() - (int) (Math.sin(Math.toRadians(a)) * 20), at.getZ() + (int) (Math.cos(Math.toRadians(a)) * 20));
+				if (open > best) {
+					best = open;
+					yaw = a;
+				}
+			}
+			player(server).addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+					net.minecraft.entity.effect.StatusEffects.NIGHT_VISION, 20 * 60 * 10, 0, false, false));
+			this.look(server, located[0].getX() + 0.5, located[0].getY(), located[0].getZ() + 0.5, yaw, 10);
+		}, client -> { }, null);
+		this.add(200, server -> { }, client -> { }, "59_drycaves_where_locate_leads");
+		this.add(40, server -> this.lookFrom(server, found[0], 3.5, 120, 5), client -> { }, "51_drycaves_floor_other_way");
+		this.add(40, server -> this.lookFrom(server, found[0], 2.5, 200, -55), client -> { }, "52_drycaves_roof");
+		this.add(40, server -> {
+			player(server).addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+					net.minecraft.entity.effect.StatusEffects.NIGHT_VISION, 20 * 60 * 10, 0, false, false));
+			this.lookFrom(server, found[0], 6, 60, 10);
+		}, client -> { }, "53_drycaves_night_vision");
+		this.add(200, server -> {
+			Frostbound.LOGGER.info("Scene: {} giant mushrooms grew in the caves' chunks", GiantMushrooms.all(server.getOverworld()).size());
+			// Acacias in the cave round the cavern: trunks standing on its floor or ledges.
+			ServerWorld world = server.getOverworld();
+			int trees = 0, caveChunks = 0, floorColumns = 0;
+			for (int cx = -4; cx <= 4; cx++) {
+				for (int cz = -4; cz <= 4; cz++) {
+					int x0 = ((found[0].getX() >> 4) + cx) << 4, z0 = ((found[0].getZ() >> 4) + cz) << 4;
+					boolean cave = false;
+					for (int dx = 0; dx < 16; dx++) {
+						for (int dz = 0; dz < 16; dz++) {
+							CavernShape.Column c = shape[0].column(x0 + dx, z0 + dz);
+							if (!c.isOpen()) {
+								continue;
+							}
+							cave = true;
+							floorColumns++;
+							BlockPos base = new BlockPos(x0 + dx, c.floor() + 1, z0 + dz);
+							if (world.getBlockState(base).isOf(Blocks.ACACIA_LOG)) {
+								trees++;
+							}
+						}
+					}
+					caveChunks += cave ? 1 : 0;
+				}
+			}
+			Frostbound.LOGGER.info("Scene: {} acacias in {} cave chunks round the cavern ({} floor columns: one per {})", trees, caveChunks,
+					floorColumns, trees == 0 ? 0 : floorColumns / trees);
+			if (found[1] != null) {
+				// From the main floor, looking at the ledge.
+				double dx = found[1].getX() - found[0].getX(), dz = found[1].getZ() - found[0].getZ();
+				double d = Math.sqrt(dx * dx + dz * dz);
+				float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+				this.look(server, found[1].getX() - dx / d * 18 + 0.5, found[1].getY() + 4, found[1].getZ() - dz / d * 18 + 0.5, yaw, 0);
+			}
+		}, client -> { }, "54_drycaves_ledge");
+		this.add(240, server -> {
+			if (found[2] != null) {
+				this.look(server, found[2].getX() + 14.5, found[2].getY() + 7, found[2].getZ() + 14.5, 135, 20);
+			}
+		}, client -> { }, "55_drycaves_ruin");
+		this.add(40, server -> {
+			if (found[2] != null) {
+				this.look(server, found[2].getX() - 13.5, found[2].getY() + 6, found[2].getZ() - 13.5, -45, 18);
+			}
+		}, client -> { }, "56_drycaves_ruin_other_side");
+		this.add(60, server -> {
+			ServerWorld world = server.getOverworld();
+			// A warband in formation, facing the camera: the Soldiers' shield line in front, the Archers drawing behind
+			// them, the Mage at the back with a summoned minion.
+			Object[][] band = {
+					{DryCaves.WITHER_SOLDIER, -1, 6}, {DryCaves.WITHER_SOLDIER, 1, 6},
+					{DryCaves.WITHER_ARCHER, -3, 8}, {DryCaves.WITHER_ARCHER, 3, 8},
+					{DryCaves.WITHER_MAGE, 0, 10}, {DryCaves.WITHER_MINION, 2, 10}};
+			for (Object[] member : band) {
+				@SuppressWarnings("unchecked")
+				var mob = ((EntityType<? extends net.minecraft.entity.mob.MobEntity>) member[0]).create(world);
+				BlockPos at = found[0].add((Integer) member[1], 0, (Integer) member[2]);
+				int floor = shape[0].column(at.getX(), at.getZ()).floor();
+				mob.refreshPositionAndAngles(at.getX() + 0.5, floor + 1, at.getZ() + 0.5, 180.0f, 0.0f);
+				mob.setHeadYaw(180.0f);
+				mob.setBodyYaw(180.0f);
+				mob.initialize(world, world.getLocalDifficulty(at), net.minecraft.entity.SpawnReason.COMMAND, null);
+				mob.setAiDisabled(true);
+				if (mob instanceof com.frostbound.drycaves.CaveWitherSkeleton.Archer) {
+					mob.setAttacking(true);
+				}
+				world.spawnEntity(mob);
+			}
+			this.look(server, found[0].getX() + 0.5, found[0].getY() + 2.6, found[0].getZ() + 1.0, 0, 8);
+		}, client -> { }, "57_drycaves_withers");
+		this.add(260, server -> {
+			player(server).removeStatusEffect(net.minecraft.entity.effect.StatusEffects.NIGHT_VISION);
+			BlockPos at = found[3] != null ? found[3] : found[0].withY(server.getOverworld().getTopY(Heightmap.Type.MOTION_BLOCKING, found[0].getX(), found[0].getZ()));
+			this.look(server, at.getX() + 0.5, at.getY() + 12, at.getZ() - 13.5, 0, 38);
+		}, client -> client.setScreen(null), "58_drycaves_surface_marker");
+	}
+
+	private void lookFrom(MinecraftServer server, BlockPos floor, double up, float yaw, float pitch) {
+		this.look(server, floor.getX() + 0.5, floor.getY() + up, floor.getZ() + 0.5, yaw, pitch);
+	}
+
+	/** Spectator camera at an absolute position. */
+	private void look(MinecraftServer server, double x, double y, double z, float yaw, float pitch) {
+		ServerPlayerEntity player = player(server);
+		player.changeGameMode(GameMode.SPECTATOR);
+		player.teleport(server.getOverworld(), x, y, z, yaw, pitch);
+	}
+
 	private void camera(MinecraftServer server, double x, double y, double z, float yaw, float pitch) {
 		ServerPlayerEntity player = player(server);
 		player.changeGameMode(GameMode.SPECTATOR);

@@ -16,6 +16,7 @@ import com.frostbound.client.mushrooms.SporeCounterHud;
 import com.frostbound.client.mushrooms.SproutCountdownRenderer;
 import com.frostbound.imbuement.Imbuement;
 import com.frostbound.client.vessels.VesselClient;
+import com.frostbound.drycaves.DryCaves;
 import com.frostbound.environment.SnowyPlants;
 import com.frostbound.items.FrostboundItems;
 import com.frostbound.mushrooms.GiantMushrooms;
@@ -27,6 +28,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.minecraft.block.Block;
 import net.minecraft.client.gui.screen.ingame.HandledScreens;
 import net.minecraft.client.render.entity.FlyingItemEntityRenderer;
+import net.minecraft.client.render.entity.WitherSkeletonEntityRenderer;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.ModelRotation;
 import net.minecraft.client.util.ModelIdentifier;
@@ -58,8 +60,18 @@ public class FrostboundClient implements ClientModInitializer {
 		SporeCounterHud.init();
 		BlockRenderLayerMap.INSTANCE.putBlock(GiantMushrooms.SPROUT, RenderLayer.getCutout());
 
+		// Dry Forested Caves: the wither skeleton variants look like wither skeletons (their kit tells them apart).
+		for (var type : java.util.List.of(DryCaves.WITHER_MINION, DryCaves.WITHER_SOLDIER, DryCaves.WITHER_ARCHER, DryCaves.WITHER_MAGE)) {
+			EntityRendererRegistry.register(type, WitherSkeletonEntityRenderer::new);
+		}
+
 		// Entity models made in Blockbench (src/main/blockbench/entity): dropped on reload so F3+T picks up a re-import.
 		BlockbenchModels.init();
+
+		// The cave gear (the Savanna Bow's draw, mushroom break power), the Vision Dash, the alchemy station.
+		com.frostbound.client.cavegear.CaveGearClient.init();
+		com.frostbound.client.scrolls.VisionDashClient.init();
+		com.frostbound.client.alchemy.AlchemyClient.init();
 
 		// Item passives (e.g. copper's Conductivity) at the top of tooltips.
 		PassiveTooltips.init();

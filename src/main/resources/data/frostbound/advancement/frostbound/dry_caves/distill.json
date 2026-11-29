@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/alchemy_station",
+	"display": {
+		"icon": {
+			"id": "frostbound:concentrate"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.distill.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.distill.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"distill": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "distill"
+			}
+		}
+	}
+}

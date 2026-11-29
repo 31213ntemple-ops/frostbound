@@ -103,12 +103,19 @@ configurations {
 	devMods {
 		transitive = false
 	}
+	// gradlew <run> -Ptectonic: also run with Tectonic (and its library Lithostitched), the terrain mod the pack uses.
+	tectonicMods {
+		transitive = false
+	}
 }
+
+// Tectonic needs a newer Fabric Loader (the pack's, tectonic_loader_version), so a -Ptectonic run uses it; other runs stay on loader_version.
+def withTectonic = project.hasProperty("tectonic")
 
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc:fabric-loader:${withTectonic ? project.tectonic_loader_version : project.loader_version}"
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
 	// Trinkets: required. The Mark of the Pack (Alpha Wolf drop) is worn in its necklace slot.
@@ -121,6 +128,9 @@ dependencies {
 	devMods "maven.modrinth:glitchcore:${project.glitchcore_version}"
 	// Farmer's Delight Refabricated: its cooking pot makes hot sauce and flame extract (habanero peppers).
 	devMods "maven.modrinth:farmers-delight-refabricated:${project.farmersdelight_version}"
+	// Tectonic (terrain) and Lithostitched, only with -Ptectonic: for checking the Dry Forested Caves on its terrain.
+	tectonicMods "maven.modrinth:tectonic:${project.tectonic_version}"
+	tectonicMods "maven.modrinth:lithostitched:${project.lithostitched_version}"
 }
 
 // Other mods to play-test with in dev. They were built with a newer Loom than this project
@@ -128,11 +138,18 @@ dependencies {
 // folder, and Fabric Loader remaps them when the game starts. Never part of the built jar.
 def syncDevMods = tasks.register("syncDevMods") {
 	inputs.files(configurations.devMods)
+	inputs.property("tectonic", withTectonic)
+	if (withTectonic) {
+		inputs.files(configurations.tectonicMods)
+	}
 	outputs.dirs("run/mods", "build/gametest/mods", "build/scenes/mods")
 	doLast {
 		["run/mods", "build/gametest/mods", "build/scenes/mods"].each { dir ->
 			project.sync {
 				from configurations.devMods
+				if (withTectonic) {
+					from configurations.tectonicMods
+				}
 				into dir
 			}
 		}

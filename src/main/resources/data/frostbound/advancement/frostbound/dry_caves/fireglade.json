@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/enter",
+	"display": {
+		"icon": {
+			"id": "frostbound:fireglade_robes"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.fireglade.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.fireglade.description"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"fireglade": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "fireglade"
+			}
+		}
+	}
+}

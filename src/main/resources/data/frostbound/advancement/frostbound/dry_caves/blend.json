@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/alchemy_station",
+	"display": {
+		"icon": {
+			"id": "minecraft:potion"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.blend.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.blend.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"blend": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "blend"
+			}
+		}
+	}
+}

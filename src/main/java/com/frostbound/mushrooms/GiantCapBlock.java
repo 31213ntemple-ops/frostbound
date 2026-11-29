@@ -49,7 +49,7 @@ public class GiantCapBlock extends Block implements LandingBlock {
 
 	@Override
 	protected float calcBlockBreakingDelta(BlockState state, PlayerEntity player, BlockView world, BlockPos pos) {
-		return Math.min(super.calcBlockBreakingDelta(state, player, world, pos),
+		return Math.min(super.calcBlockBreakingDelta(state, player, world, pos) + MushroomMining.bonusDelta(player, state, world, pos),
 				MushroomMining.maxDelta(FrostboundConfig.get().giantMushrooms.capMinBreakTicks));
 	}
 

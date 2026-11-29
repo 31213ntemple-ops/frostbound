@@ -1,0 +1,7 @@
+{
+	"parent": "minecraft:item/generated",
+	"textures": {
+		"layer0": "frostbound:item/concentrate_liquid",
+		"layer1": "frostbound:item/concentrate"
+	}
+}

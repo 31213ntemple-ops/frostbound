@@ -1,0 +1,9 @@
+{
+	"replace": false,
+	"values": [
+		{
+			"id": "frostbound:dry_forested_caves",
+			"required": false
+		}
+	]
+}

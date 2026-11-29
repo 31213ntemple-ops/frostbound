@@ -1,0 +1,22 @@
+{
+	"variants": {
+		"potions=0": {
+			"model": "minecraft:block/cauldron"
+		},
+		"potions=1": {
+			"model": "minecraft:block/water_cauldron_level1"
+		},
+		"potions=2": {
+			"model": "minecraft:block/water_cauldron_level1"
+		},
+		"potions=3": {
+			"model": "minecraft:block/water_cauldron_level2"
+		},
+		"potions=4": {
+			"model": "minecraft:block/water_cauldron_level2"
+		},
+		"potions=5": {
+			"model": "minecraft:block/water_cauldron_full"
+		}
+	}
+}

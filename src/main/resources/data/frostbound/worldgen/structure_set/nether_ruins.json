@@ -1,0 +1,14 @@
+{
+	"structures": [
+		{
+			"structure": "frostbound:nether_ruin",
+			"weight": 1
+		}
+	],
+	"placement": {
+		"type": "minecraft:random_spread",
+		"spacing": 1,
+		"separation": 0,
+		"salt": 1802261128
+	}
+}

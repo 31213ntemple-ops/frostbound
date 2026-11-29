@@ -16,6 +16,7 @@ import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.block.piston.PistonBehavior;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
+import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
@@ -25,6 +26,13 @@ import net.minecraft.sound.BlockSoundGroup;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.world.StructureWorldAccess;
+import net.minecraft.world.World;
+
+import java.util.Iterator;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import java.util.List;
 
@@ -37,10 +45,11 @@ import java.util.List;
  *     mushrooms) grow on the cap near you, each with a countdown (2 s); break it in time or it bursts,
  *     throwing everything near it outward off the cap and growing some of the cap back.
  *  2. The stem, with an axe, once the whole cap is gone: from the top down, a layer at a time. Only the
- *     top (active) layer mines quickly (an axe sweeps a patch of it, {@code stemSweepRadius}); the rest
+ *     top (active) layer mines quickly (an axe takes {@code axeBreakPower} of its blocks a break); the rest
  *     are very slow.
  *
- * They don't grow in the world yet: place them with {@code /frostbound mushroom place <shape>}
+ * They grow on the ledges of the Dry Forested Caves ({@link #placeGenerated}, from
+ * {@code drycaves.CavernMushroomFeature}); place one anywhere with {@code /frostbound mushroom place <shape>}
  * (shapes in {@link GiantMushroomShape}). Balance numbers are in {@code giantMushrooms} in the config,
  * read each time they're needed ({@link #options()}).
  *
@@ -78,6 +87,14 @@ public final class GiantMushrooms {
 	 */
 	public static final Item MUSHROOM_SAMPLE = Registry.register(Registries.ITEM, Frostbound.id("mushroom_sample"), new Item(new Item.Settings()));
 
+	/**
+	 * Mushrooms world generation built, waiting to be added to their world's store on the server thread
+	 * (generation runs on worker threads, and the store isn't thread-safe).
+	 */
+	private static final Queue<Generated> GENERATED = new ConcurrentLinkedQueue<>();
+
+	private record Generated(RegistryKey<World> world, BlockPos origin, GiantMushroomShape shape) {}
+
 	private GiantMushrooms() {}
 
 	/** The current balance numbers (not cached, so a reloaded config takes effect). */
@@ -110,6 +127,45 @@ public final class GiantMushrooms {
 		MushroomStore.get(world).add(m);
 		regrow(world, m);
 		return m;
+	}
+
+	/**
+	 * World generation: builds a whole mushroom with its stem's bottom middle at {@code origin} and remembers it
+	 * (it joins the world's store at the end of the next server tick). Safe from a worker thread.
+	 */
+	public static void placeGenerated(StructureWorldAccess world, BlockPos origin, GiantMushroomShape shape) {
+		BlockState stem = STEM.getDefaultState(), cap = (shape.red ? RED_CAP : BROWN_CAP).getDefaultState();
+		for (BlockPos rel : shape.stem) {
+			world.setBlockState(origin.add(rel), stem, Block.NOTIFY_LISTENERS);
+		}
+		for (BlockPos rel : shape.cap) {
+			world.setBlockState(origin.add(rel), cap, Block.NOTIFY_LISTENERS);
+		}
+		GENERATED.add(new Generated(world.toServerWorld().getRegistryKey(), origin.toImmutable(), shape));
+	}
+
+	/** Adds the mushrooms generated in this world since the last tick to its store. */
+	static void addGenerated(ServerWorld world) {
+		if (GENERATED.isEmpty()) {
+			return;
+		}
+		MushroomStore store = null;
+		for (Iterator<Generated> it = GENERATED.iterator(); it.hasNext(); ) {
+			Generated g = it.next();
+			if (g.world() != world.getRegistryKey()) {
+				continue;
+			}
+			it.remove();
+			if (store == null) {
+				store = MushroomStore.get(world);
+			}
+			if (store.find(g.origin()) == null) {
+				Mushroom m = new Mushroom(g.origin(), g.shape());
+				// Built whole: the cap is all there, so no stem layer is active yet.
+				m.activeLayer = Mushroom.NONE;
+				store.add(m);
+			}
+		}
 	}
 
 	/** Puts back every missing block of the mushroom (and clears its sprouts). */
@@ -167,6 +223,7 @@ public final class GiantMushrooms {
 	// ---- Events ----
 
 	private static void tick(ServerWorld world) {
+		addGenerated(world);
 		MushroomStore store = MushroomStore.get(world);
 		if (store.isEmpty()) {
 			return;
@@ -191,12 +248,17 @@ public final class GiantMushrooms {
 			if (state.getBlock() instanceof GiantCapBlock) {
 				Spores.harvest(serverWorld, pos, state, player);
 				MushroomSprouts.engage(serverWorld, pos, player);
-				MushroomMining.carve(serverWorld, pos, player, MushroomMining.hoeBlocks(player.getMainHandStack()));
+				ItemStack tool = player.getMainHandStack();
+				int more = MushroomMining.carve(serverWorld, pos, player, MushroomMining.capBreakPower(tool));
+				com.frostbound.cavegear.MushroomTools.mined(player, tool, 1 + more);
 			} else if (state.isOf(STEM)) {
 				Spores.harvest(serverWorld, pos, state, player);
-				if (state.get(GiantStemBlock.ACTIVE) && player.getMainHandStack().isIn(ItemTags.AXES)) {
-					MushroomMining.sweep(serverWorld, pos, player, options().stemSweepRadius);
+				ItemStack tool = player.getMainHandStack();
+				int more = 0;
+				if (state.get(GiantStemBlock.ACTIVE) && tool.isIn(ItemTags.AXES)) {
+					more = MushroomMining.sweep(serverWorld, pos, player, MushroomMining.stemBreakPower(tool));
 				}
+				com.frostbound.cavegear.MushroomTools.mined(player, tool, 1 + more);
 			}
 		});
 		CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> MushroomCommands.register(dispatcher));

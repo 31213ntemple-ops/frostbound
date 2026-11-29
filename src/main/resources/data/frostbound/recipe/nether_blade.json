@@ -1,0 +1,36 @@
+{
+	"type": "frostbound:crafting_counted",
+	"category": "equipment",
+	"pattern": [
+		" L ",
+		"CGC",
+		" I "
+	],
+	"key": {
+		"L": {
+			"item": "minecraft:lava_bucket"
+		},
+		"C": {
+			"ingredient": {
+				"item": "frostbound:compressed_coal"
+			},
+			"count": 8
+		},
+		"G": {
+			"item": "minecraft:gold_block"
+		},
+		"I": {
+			"ingredient": {
+				"item": "minecraft:gold_ingot"
+			},
+			"count": 12
+		}
+	},
+	"result": {
+		"id": "frostbound:nether_blade",
+		"count": 1,
+		"components": {
+			"frostbound:lava_charges": 64
+		}
+	}
+}

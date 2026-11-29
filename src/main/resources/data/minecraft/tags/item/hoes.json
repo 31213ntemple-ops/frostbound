@@ -1,6 +1,7 @@
 {
 	"replace": false,
 	"values": [
-		"frostbound:copper_hoe"
+		"frostbound:copper_hoe",
+		"frostbound:mushroom_scythe"
 	]
 }

@@ -1,0 +1,28 @@
+{
+	"type": "minecraft:crafting_shapeless",
+	"category": "misc",
+	"ingredients": [
+		{
+			"item": "minecraft:brewing_stand"
+		},
+		{
+			"item": "minecraft:cauldron"
+		},
+		{
+			"item": "minecraft:copper_ingot"
+		},
+		{
+			"item": "minecraft:spruce_slab"
+		},
+		{
+			"item": "minecraft:spruce_stairs"
+		},
+		{
+			"item": "minecraft:spruce_stairs"
+		}
+	],
+	"result": {
+		"id": "frostbound:alchemy_station",
+		"count": 1
+	}
+}

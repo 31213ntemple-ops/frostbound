@@ -1,6 +1,7 @@
 {
 	"replace": false,
 	"values": [
-		"frostbound:copper_axe"
+		"frostbound:copper_axe",
+		"frostbound:mushroom_chopper"
 	]
 }

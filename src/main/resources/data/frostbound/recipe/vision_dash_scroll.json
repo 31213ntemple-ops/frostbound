@@ -1,0 +1,21 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"C",
+		"T",
+		"C"
+	],
+	"key": {
+		"C": {
+			"item": "frostbound:hallucinogenic_condensation"
+		},
+		"T": {
+			"item": "frostbound:ancient_tome"
+		}
+	},
+	"result": {
+		"id": "frostbound:vision_dash_scroll",
+		"count": 1
+	}
+}

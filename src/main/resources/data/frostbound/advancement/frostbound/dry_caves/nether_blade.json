@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/nether_ruin",
+	"display": {
+		"icon": {
+			"id": "frostbound:nether_blade"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.nether_blade.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.nether_blade.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"fuel": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "fuel_nether_blade"
+			}
+		}
+	}
+}

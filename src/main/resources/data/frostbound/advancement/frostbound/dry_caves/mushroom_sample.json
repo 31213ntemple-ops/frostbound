@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/dry_caves/enter",
+	"display": {
+		"icon": {
+			"id": "frostbound:mushroom_sample"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.mushroom_sample.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.mushroom_sample.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"sample": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": "frostbound:mushroom_sample"
+					}
+				]
+			}
+		}
+	}
+}

@@ -25,7 +25,13 @@
 			"entries": [
 				{
 					"type": "minecraft:item",
-					"name": "frostbound:mark_of_the_pack"
+					"name": "frostbound:mark_of_the_pack",
+					"functions": [
+						{
+							"function": "frostbound:rare_drop",
+							"chance": 0.1
+						}
+					]
 				}
 			],
 			"conditions": [
