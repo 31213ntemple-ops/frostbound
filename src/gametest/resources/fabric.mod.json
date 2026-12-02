@@ -8,11 +8,13 @@
 	"entrypoints": {
 		"main": [
 			"com.frostbound.test.dev.BlockbenchFixtures",
-			"com.frostbound.test.dev.AlphaArena"
+			"com.frostbound.test.dev.AlphaArena",
+			"com.frostbound.test.dev.LivingTreeGrove"
 		],
 		"client": [
 			"com.frostbound.test.dev.SceneShots",
-			"com.frostbound.test.dev.AlphaArenaClient"
+			"com.frostbound.test.dev.AlphaArenaClient",
+			"com.frostbound.test.dev.LivingTreeGroveClient"
 		],
 		"fabric-gametest": [
 			"com.frostbound.test.FrozenMobTests",
@@ -38,6 +40,9 @@
 			"com.frostbound.test.HabaneroTests",
 			"com.frostbound.test.GearAddonTests",
 			"com.frostbound.test.MushroomTests",
+			"com.frostbound.test.LivingTreeTests",
+			"com.frostbound.test.LivingWoodTests",
+			"com.frostbound.test.AncientAltarTests",
 			"com.frostbound.test.DryCavesTests",
 			"com.frostbound.test.CaveGearTests",
 			"com.frostbound.test.VisionDashTests",

@@ -42,9 +42,9 @@ public class CaveGearTextures {
 	static final int[] GOLD = {0x7A5410, 0xB8860B, 0xE0B03A, 0xF6D26E};
 	static final int[] ACACIA = {0x4E2210, 0x7A3818, 0xA24E22, 0xC7652C, 0xE2803C, 0xF09E58};
 	static final int[] SPRUCE = {0x3A2614, 0x553A20, 0x6E4E2C, 0x86623A};
+	/** Unrest (a woken mob of yours is still about): the living wood's jade. */
+	static final int[] JADE = {0x1C3F37, 0x2E5F53, 0x46846F, 0x5A9A80, 0x7DB898, 0xB4E3C6};
 	static final int[] ICE = {0x2A5A8A, 0x4F8FC4, 0x86C2E8, 0xC2E6F8, 0xF2FBFF};
-	static final int[] LIVING_BARK = {0x172A14, 0x24401C, 0x345A26, 0x4A7432, 0x8EE8A0};
-	static final int[] LIVING_RINGS = {0x1E3A1A, 0x2E5424, 0x4E7A34, 0x76A04A, 0x9CC468, 0xC4E290};
 
 	static final Map<Character, Integer> PALETTE = Map.ofEntries(
 			// The scroll
@@ -91,13 +91,10 @@ public class CaveGearTextures {
 			write(distillerSide(tex(zip, "block/cut_copper")), "block/distillation_machine_side.png");
 			write(distillerTop(tex(zip, "block/chiseled_copper")), "block/distillation_machine_top.png");
 
-			// ---- Living Wood ----
-			write(recolor(tex(zip, "block/oak_log"), any(), LIVING_BARK), "block/living_wood.png");
-			write(recolor(tex(zip, "block/oak_log_top"), any(), LIVING_RINGS), "block/living_wood_top.png");
-
 			// ---- Effects ----
 			write(recolor(tex(zip, "mob_effect/fire_resistance"), any(), EMBER), "mob_effect/fireglade.png");
 			write(recolor(tex(zip, "mob_effect/slowness"), any(), ICE), "mob_effect/ice_bound.png");
+			write(recolor(tex(zip, "mob_effect/mining_fatigue"), any(), JADE), "mob_effect/unrest.png");
 		}
 
 		BufferedImage scroll = grid(SCROLL);

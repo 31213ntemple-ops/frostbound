@@ -1,0 +1,7 @@
+{
+	"parent": "minecraft:block/cube_column",
+	"textures": {
+		"end": "frostbound:block/living_wood_top",
+		"side": "frostbound:block/living_wood_veined"
+	}
+}

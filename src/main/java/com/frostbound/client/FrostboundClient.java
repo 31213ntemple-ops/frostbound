@@ -59,6 +59,16 @@ public class FrostboundClient implements ClientModInitializer {
 		SproutCountdownRenderer.init();
 		SporeCounterHud.init();
 		BlockRenderLayerMap.INSTANCE.putBlock(GiantMushrooms.SPROUT, RenderLayer.getCutout());
+		// Living trees: the blue leaves are cut out like vanilla's.
+		BlockRenderLayerMap.INSTANCE.putBlock(com.frostbound.livingtrees.LivingTrees.LIVING_LEAVES, RenderLayer.getCutoutMipped());
+		// The Altar of the Ancients: its leaves and hanging roots are cut out.
+		BlockRenderLayerMap.INSTANCE.putBlock(com.frostbound.altar.AncientAltar.ANCIENT_ALTAR, RenderLayer.getCutout());
+		// The altar's floating offering icons, the hover line, sneak-use and its screen.
+		com.frostbound.client.altar.AltarClient.init();
+		// The living trees' nodes: their Blockbench model, turned to face out of the bark.
+		net.minecraft.client.render.entity.model.EntityModelLayer nodeLayer = BlockbenchModels.registerLayer(com.frostbound.client.livingtrees.LivingNodeModel.ID);
+		EntityRendererRegistry.register(com.frostbound.livingtrees.LivingTrees.LIVING_NODE, ctx -> new com.frostbound.client.livingtrees.LivingNodeRenderer(ctx,
+				new com.frostbound.client.livingtrees.LivingNodeModel(ctx.getPart(nodeLayer))));
 
 		// Dry Forested Caves: the wither skeleton variants look like wither skeletons (their kit tells them apart).
 		for (var type : java.util.List.of(DryCaves.WITHER_MINION, DryCaves.WITHER_SOLDIER, DryCaves.WITHER_ARCHER, DryCaves.WITHER_MAGE)) {

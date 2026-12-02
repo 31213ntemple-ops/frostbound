@@ -2,13 +2,13 @@ package com.frostbound.materials;
 
 import com.frostbound.Frostbound;
 import com.frostbound.drycaves.DryCaves;
+import com.frostbound.livingtrees.LivingWoodBlock;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.MapColor;
-import net.minecraft.block.PillarBlock;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
@@ -28,7 +28,7 @@ import net.minecraft.util.Rarity;
  *   <li><b>Ancient Tome:</b> a book in 4 living wood; the base of the scrolls and books.</li>
  *   <li><b>Ancient Fragment:</b> a common drop from the Wet Caves' mobs; unobtainable until then.</li>
  *   <li><b>Heart of the Safari:</b> 64 living wood in 64 acacia logs a side; the Savanna Bow's core.</li>
- *   <li><b>Living Wood:</b> a log of the Wet Forested Caves. Only the block for now (no world generation).</li>
+ *   <li><b>Living Wood:</b> the flesh of the Wet Forested Caves' living trees ({@link LivingWoodBlock}), under their bark.</li>
  * </ul>
  * The recipes are in data/frostbound/recipe (the ones that take stacks are {@code frostbound:crafting_counted}).
  */
@@ -42,7 +42,7 @@ public final class Materials {
 	public static final Item HEART_OF_THE_SAFARI = item("heart_of_the_safari", new Item(new Item.Settings().rarity(Rarity.RARE)));
 
 	public static final Block LIVING_WOOD = Registry.register(Registries.BLOCK, Frostbound.id("living_wood"),
-			new PillarBlock(AbstractBlock.Settings.copy(Blocks.ACACIA_LOG).mapColor(MapColor.DARK_GREEN)));
+			new LivingWoodBlock(AbstractBlock.Settings.copy(Blocks.ACACIA_LOG).mapColor(MapColor.DARK_GREEN).sounds(LivingWoodBlock.SOUNDS)));
 	public static final Item LIVING_WOOD_ITEM = item("living_wood", new BlockItem(LIVING_WOOD, new Item.Settings()));
 
 	private Materials() {}

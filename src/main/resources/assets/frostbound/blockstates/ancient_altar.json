@@ -1,0 +1,19 @@
+{
+	"variants": {
+		"facing=north": {
+			"model": "frostbound:block/ancient_altar"
+		},
+		"facing=east": {
+			"model": "frostbound:block/ancient_altar",
+			"y": 90
+		},
+		"facing=south": {
+			"model": "frostbound:block/ancient_altar",
+			"y": 180
+		},
+		"facing=west": {
+			"model": "frostbound:block/ancient_altar",
+			"y": 270
+		}
+	}
+}

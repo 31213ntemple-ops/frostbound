@@ -64,6 +64,15 @@ loom {
 			vmArg "-Dfrostbound.arena=true"
 			runDir "build/arena"
 		}
+		// Dev tool: gradlew runGrove opens a client in a fresh superflat world with three living trees, to try their
+		// bark and nodes (LivingTreeGrove in src/gametest; /grove commands).
+		grove {
+			client()
+			name "Grove"
+			source sourceSets.gametest
+			vmArg "-Dfrostbound.grove=true"
+			runDir "build/grove"
+		}
 		configureEach {
 			// Lets dev-only tools (e.g. the structure builder) write into src/main/resources.
 			vmArg "-Dfrostbound.projectDir=${project.projectDir}"
@@ -151,9 +160,9 @@ def syncDevMods = tasks.register("syncDevMods") {
 	if (withTectonic) {
 		inputs.files(configurations.tectonicMods)
 	}
-	outputs.dirs("run/mods", "build/gametest/mods", "build/scenes/mods", "build/arena/mods")
+	outputs.dirs("run/mods", "build/gametest/mods", "build/scenes/mods", "build/arena/mods", "build/grove/mods")
 	doLast {
-		["run/mods", "build/gametest/mods", "build/scenes/mods", "build/arena/mods"].each { dir ->
+		["run/mods", "build/gametest/mods", "build/scenes/mods", "build/arena/mods", "build/grove/mods"].each { dir ->
 			project.sync {
 				from configurations.devMods
 				if (withTectonic) {
@@ -165,7 +174,7 @@ def syncDevMods = tasks.register("syncDevMods") {
 	}
 }
 
-tasks.matching { it.name in ["runClient", "runServer", "runGametest", "runScenes", "runArena"] }.configureEach {
+tasks.matching { it.name in ["runClient", "runServer", "runGametest", "runScenes", "runArena", "runGrove"] }.configureEach {
 	dependsOn syncDevMods
 }
 

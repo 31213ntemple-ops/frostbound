@@ -2,6 +2,7 @@
 	"replace": false,
 	"values": [
 		"frostbound:distillation_machine",
-		"frostbound:mixing_cauldron"
+		"frostbound:mixing_cauldron",
+		"frostbound:living_bark"
 	]
 }

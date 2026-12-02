@@ -18,6 +18,7 @@ import com.frostbound.ice.IceChanges;
 import com.frostbound.imbuement.Imbuement;
 import com.frostbound.items.FrostboundItems;
 import com.frostbound.materials.Materials;
+import com.frostbound.livingtrees.LivingTrees;
 import com.frostbound.mobs.FrozenMobs;
 import com.frostbound.mushrooms.GiantMushrooms;
 import com.frostbound.nothirst.NoThirst;
@@ -46,6 +47,7 @@ import org.slf4j.LoggerFactory;
  * com.frostbound.alpha, the Alpha Wolf boss, its pack and its rewards; com.frostbound.mushrooms, giant mushrooms and their
  * cap/stem mining minigames; com.frostbound.drycaves, the Dry Forested Caves biome, its Nether ruins and wither skeletons;
  * com.frostbound.cavegear, the gear made from the caves (Fireglade, the mushroom tools, the Nether Blade, the Savanna Bow);
+ * com.frostbound.livingtrees, the Wet Forested Caves' living trees (bark guarded by a node);
  * com.frostbound.scrolls, ability scrolls (Vision Dash); com.frostbound.alchemy, the alchemy station;
  * com.frostbound.advancement, the Frostbound advancement tab's trigger)
  * are always registered.
@@ -72,6 +74,8 @@ public class Frostbound implements ModInitializer {
 		TanTemperature.init();
 		AlphaWolves.init();
 		GiantMushrooms.init();
+		LivingTrees.init();
+		com.frostbound.altar.AncientAltar.init();
 		DryCaves.init();
 		CaveGear.init();
 		VisionDash.init();

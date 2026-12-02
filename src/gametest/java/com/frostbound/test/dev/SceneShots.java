@@ -183,6 +183,11 @@ public class SceneShots implements ClientModInitializer {
 			this.planMushrooms();
 			return;
 		}
+		// gradlew runScenes -PscenesOnly=livingtrees: only the living trees.
+		if ("livingtrees".equals(System.getProperty("frostbound.scenes.only"))) {
+			this.planLivingTrees();
+			return;
+		}
 
 		// The den from above, then from its edge (the pack asleep).
 		this.add(60, server -> this.camera(server, 0, 26, 6, 0, 42), client -> { }, "01_den_overview");
@@ -552,6 +557,198 @@ public class SceneShots implements ClientModInitializer {
 		this.add(5, server -> player(server).closeHandledScreen(), client -> { }, null);
 
 		this.planMushrooms();
+	}
+
+	/** Three living trees in a row, one up close, its node, its canopy from below, and its bark once the node is broken. */
+	private void planLivingTrees() {
+		int z = -60;
+		long[] seeds = {1L, 42L, 777L};
+		com.frostbound.livingtrees.LivingTreeShape[] shapes = new com.frostbound.livingtrees.LivingTreeShape[seeds.length];
+		this.add(40, server -> {
+			ServerWorld world = server.getOverworld();
+			for (int i = 0; i < seeds.length; i++) {
+				shapes[i] = com.frostbound.livingtrees.LivingTreeShape.generate(seeds[i]);
+				com.frostbound.livingtrees.LivingTrees.place(world, new BlockPos(600 + i * 70, this.ground + 1, z), shapes[i], BlockBox.infinite());
+			}
+			this.camera(server, 670.5, 30, z - 95, 0, 12);
+		}, client -> client.options.setPerspective(Perspective.FIRST_PERSON), null);
+		this.add(200, server -> this.camera(server, 670.5, 30, z - 95, 0, 12), client -> { }, "60_livingtrees_row");
+		this.add(80, server -> this.camera(server, 600.5, 16, z - 52, 0, 6), client -> { }, "61_livingtree");
+		this.add(60, server -> this.camera(server, 740.5, 14, z - 50, 0, 4), client -> { }, "61b_livingtree");
+		this.add(40, server -> this.camera(server, 670.5, 36, z - 50, 0, 22), client -> { }, "62_livingtree_high");
+		this.add(30, server -> {
+			var first = shapes[0].nodes.get(0);
+			BlockPos node = new BlockPos(600, this.ground + 1, z).add(first.anchor());
+			Vec3d n = com.frostbound.livingtrees.LivingNodeEntity.unit(first.normal());
+			Vec3d cam = Vec3d.ofCenter(node).add(n.multiply(2.6)).add(0, -1.3, 0);
+			float yaw = (float) (Math.toDegrees(Math.atan2(-n.x, n.z)) + 180);
+			this.look(server, cam.x, cam.y, cam.z, yaw, 8);
+		}, client -> { }, "63_livingtree_node");
+		this.add(30, server -> {
+			var high = shapes[0].nodes.get(1);
+			BlockPos anchor = new BlockPos(600, this.ground + 1, z).add(high.anchor());
+			Vec3d n = com.frostbound.livingtrees.LivingNodeEntity.unit(high.normal());
+			Vec3d side = n.y > 0.9 ? new Vec3d(0, 0, -1) : n;
+			Vec3d cam = Vec3d.ofCenter(anchor).add(side.multiply(3.5)).add(0, 2.2, 0);
+			this.look(server, cam.x, cam.y, cam.z, (float) (Math.toDegrees(Math.atan2(-side.x, side.z)) + 180), 30);
+		}, client -> { }, "63d_livingtree_limb_node");
+		this.add(5, server -> {
+			var first = shapes[0].nodes.get(0);
+			BlockPos node = new BlockPos(600, this.ground + 1, z).add(first.anchor());
+			Vec3d n = com.frostbound.livingtrees.LivingNodeEntity.unit(first.normal());
+			Vec3d cam = Vec3d.ofCenter(node).add(n.multiply(2.6)).add(0, -1.3, 0);
+			this.look(server, cam.x, cam.y, cam.z, (float) (Math.toDegrees(Math.atan2(-n.x, n.z)) + 180), 8);
+		}, client -> { }, null);
+		// Crack it, then set it rupturing, then let it burst.
+		this.add(20, server -> {
+			ServerWorld world = server.getOverworld();
+			BlockPos anchor = new BlockPos(600, this.ground + 1, z).add(shapes[0].nodes.get(0).anchor());
+			for (var node : world.getEntitiesByClass(com.frostbound.livingtrees.LivingNodeEntity.class, new net.minecraft.util.math.Box(anchor).expand(2), e -> true)) {
+				// Two thirds cracked: stage 2 of 3.
+				node.damage(world.getDamageSources().explosion(null, null), com.frostbound.config.FrostboundConfig.get().livingTrees.nodeIntegrity * 0.7f);
+			}
+		}, client -> { }, "63b_livingtree_node_cracked");
+		this.add(14, server -> {
+			ServerWorld world = server.getOverworld();
+			BlockPos anchor = new BlockPos(600, this.ground + 1, z).add(shapes[0].nodes.get(0).anchor());
+			world.getEntitiesByClass(com.frostbound.livingtrees.LivingNodeEntity.class, new net.minecraft.util.math.Box(anchor).expand(2), e -> true)
+					.forEach(com.frostbound.livingtrees.LivingNodeEntity::beginRupture);
+		}, client -> { }, "63c_livingtree_node_rupturing");
+		this.add(30, server -> this.camera(server, 603.5, 3, z - 7, 160, -60), client -> { }, "64_livingtree_canopy_below");
+		this.add(80, server -> {
+			ServerWorld world = server.getOverworld();
+			BlockPos anchor = new BlockPos(600, this.ground + 1, z).add(shapes[0].nodes.get(0).anchor());
+			for (var breeze : world.getEntitiesByClass(net.minecraft.entity.mob.BreezeEntity.class, new net.minecraft.util.math.Box(anchor).expand(8), e -> true)) {
+				breeze.setAiDisabled(true);
+			}
+			var first = shapes[0].nodes.get(0);
+			Vec3d n = com.frostbound.livingtrees.LivingNodeEntity.unit(first.normal());
+			Vec3d cam = Vec3d.ofCenter(anchor).add(n.multiply(5)).add(0, -0.6, 0);
+			this.look(server, cam.x, cam.y, cam.z, (float) (Math.toDegrees(Math.atan2(-n.x, n.z)) + 180), 15);
+		}, client -> { }, "65_livingtree_node_broken");
+		this.planLivingWood(new BlockPos(670, this.ground + 1, z), shapes, 1);
+		this.planAltar(635, z - 58);
+	}
+
+	/** The Altar of the Ancients: its site from the front, the pedestal up close, from the side, and from above. */
+	private void planAltar(int x, int z) {
+		this.add(40, server -> {
+			com.frostbound.altar.AncientAltar.place(server.getOverworld(), new BlockPos(x, this.ground, z),
+					com.frostbound.altar.AltarSite.generate(1L, net.minecraft.util.math.Direction.NORTH), BlockBox.infinite());
+			this.camera(server, x + 0.5, 4, z - 12.5, 0, 16);
+		}, client -> { }, "70_altar");
+		this.add(30, server -> this.camera(server, x + 0.5, 1.0, z - 2.6, 0, 3), client -> { }, "71_altar_close");
+		this.add(30, server -> this.camera(server, x + 2.0, 1.4, z - 3.5, 21, 10), client -> { }, "72_altar_side");
+		this.add(30, server -> this.camera(server, x + 0.5, 12, z - 6.5, 0, 55), client -> { }, "73_altar_above");
+		// The offering for level 1: ghosts, some laid, all laid, the hover line, the screen, and made.
+		// Worked out when each step runs: the ground isn't known while planning.
+		java.util.function.Supplier<BlockPos> altar = () -> new BlockPos(x, this.ground + 2, z);
+		this.add(30, server -> {
+			com.frostbound.altar.Proficiency.set(player(server), 0);
+			this.camera(server, x + 0.5, 2.0, z - 2.4, 0, -3);
+		}, client -> { }, "74_altar_offering_ghost");
+		this.add(20, server -> {
+			player(server).setStackInHand(net.minecraft.util.Hand.MAIN_HAND, new ItemStack(com.frostbound.materials.Materials.LIVING_WOOD_ITEM, 20));
+			com.frostbound.altar.AltarOfferings.use(player(server), altar.get(), null);
+		}, client -> { }, "75_altar_offering_partial");
+		this.add(10, server -> { }, client -> client.options.hudHidden = false, "76_altar_hover");
+		this.add(20, server -> {
+			player(server).setStackInHand(net.minecraft.util.Hand.MAIN_HAND, new ItemStack(com.frostbound.materials.Materials.LIVING_WOOD_ITEM, 64));
+			com.frostbound.altar.AltarOfferings.use(player(server), altar.get(), null);
+		}, client -> client.options.hudHidden = true, "77_altar_offering_complete");
+		this.add(10, server -> { }, client -> client.setScreen(new com.frostbound.client.altar.AltarScreen(altar.get())), "78_altar_screen");
+		this.add(30, server -> com.frostbound.altar.AltarOfferings.offer(player(server), altar.get()), client -> client.setScreen(null), "79_altar_offered");
+		this.add(5, server -> com.frostbound.altar.Proficiency.set(player(server), 0), client -> { }, null);
+	}
+
+	/**
+	 * The second tree's trunk cut open to show its flesh (living wood against the bark), then a mob woken in it: stirring
+	 * in the hole, flying out of the trunk on its arc (side-on, twice), just landed, fighting, and a ping from far off.
+	 */
+	private void planLivingWood(BlockPos origin, com.frostbound.livingtrees.LivingTreeShape[] shapes, int index) {
+		BlockPos[] face = new BlockPos[1], land = new BlockPos[1];
+		net.minecraft.entity.mob.MobEntity[] woken = new net.minecraft.entity.mob.MobEntity[1];
+		this.add(60, server -> {
+			ServerWorld world = server.getOverworld();
+			BlockPos o = new BlockPos(origin.getX(), this.ground + 1, origin.getZ());
+			var shape = shapes[index];
+			List<BlockPos> flesh = shape.positions(com.frostbound.livingtrees.LivingTreeShape::isFlesh).stream()
+					.filter(p -> Math.abs(p.getX()) < 10 && Math.abs(p.getZ()) < 10).toList();
+			int y0 = flesh.stream().mapToInt(BlockPos::getY).min().orElse(4) + 3;
+			List<BlockPos> level = flesh.stream().filter(p -> p.getY() == y0).toList();
+			int cx = (int) Math.round(level.stream().mapToInt(BlockPos::getX).average().orElse(0));
+			int cz = (int) Math.round(level.stream().mapToInt(BlockPos::getZ).average().orElse(0));
+			// Cut the front off the trunk, five blocks high, to its middle.
+			shape.forEach((rel, state) -> {
+				boolean wood = state.isOf(com.frostbound.materials.Materials.LIVING_WOOD) || state.isOf(com.frostbound.livingtrees.LivingTrees.LIVING_BARK);
+				if (wood && rel.getY() >= y0 && rel.getY() <= y0 + 4 && rel.getZ() < cz) {
+					world.setBlockState(o.add(rel), Blocks.AIR.getDefaultState());
+				}
+			});
+			face[0] = o.add(cx, y0 + 2, cz);
+			this.look(server, face[0].getX() + 0.5, face[0].getY() + 0.6, face[0].getZ() - 6.5, 0, 8);
+		}, client -> { }, "66_living_wood_face");
+		// Wake a zombie (helmeted, so the sun doesn't set it alight) two blocks into the face, at the end of a short tunnel.
+		this.add(12, server -> {
+			ServerWorld world = server.getOverworld();
+			var options = com.frostbound.config.FrostboundConfig.get().livingTrees;
+			var pool = options.woodSpawnPool;
+			options.woodSpawnPool = java.util.Map.of("minecraft:zombie", 1);
+			world.setBlockState(face[0], Blocks.AIR.getDefaultState());
+			world.setBlockState(face[0].south(), Blocks.AIR.getDefaultState());
+			world.setBlockState(face[0].south(2), Blocks.AIR.getDefaultState());
+			var mob = com.frostbound.livingtrees.TreeSpawns.wake(world, face[0].south(2), player(server));
+			options.woodSpawnPool = pool;
+			woken[0] = mob;
+			if (mob != null) {
+				mob.equipStack(net.minecraft.entity.EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+				mob.setBaby(false);
+			}
+			this.look(server, face[0].getX() + 0.5, face[0].getY() - 1.1, face[0].getZ() - 1.0, 0, 4);
+		}, client -> { }, "67_wood_stirring");
+		// The flight, side-on from well back: the camera off to the side of the line from the hole to where it'll land.
+		this.add(30, server -> {
+			var mob = woken[0];
+			var landing = mob == null ? null : com.frostbound.livingtrees.TreeSpawns.landingOf(mob);
+			if (landing == null) {
+				return;
+			}
+			land[0] = landing.pos();
+			Vec3d from = Vec3d.ofBottomCenter(face[0].south(2)), to = Vec3d.ofBottomCenter(land[0]);
+			Vec3d middle = from.add(to).multiply(0.5).add(0, 4, 0);
+			Vec3d across = to.subtract(from).crossProduct(new Vec3d(0, 1, 0)).normalize();
+			// Whichever side the cut faces (the camera's side so far).
+			if (across.z > 0) {
+				across = across.multiply(-1);
+			}
+			Vec3d cam = middle.add(across.multiply(22)).add(0, 2, 0);
+			Vec3d look = middle.subtract(cam);
+			this.look(server, cam.x, cam.y - 1.62, cam.z, (float) Math.toDegrees(Math.atan2(-look.x, look.z)),
+					(float) Math.toDegrees(-Math.atan2(look.y, look.horizontalLength())));
+		}, client -> { }, "68_wood_flight");
+		this.add(18, server -> { }, client -> { }, "68b_wood_flight_later");
+		// Wait for the landing, then look at it.
+		this.add(3, server -> {
+			if (land[0] == null) {
+				return;
+			}
+			Vec3d at = Vec3d.ofBottomCenter(land[0]);
+			Vec3d cam = at.add(-4.5, 2.2, -5.5);
+			Vec3d look = at.add(0, 0.8, 0).subtract(cam.add(0, 1.62, 0));
+			this.look(server, cam.x, cam.y, cam.z, (float) Math.toDegrees(Math.atan2(-look.x, look.z)),
+					(float) Math.toDegrees(-Math.atan2(look.y, look.horizontalLength())));
+		}, client -> this.waitFor = () -> woken[0] == null || woken[0].isRemoved()
+				|| !woken[0].getAttached(com.frostbound.livingtrees.TreeSpawns.WOKEN).emerging(), "69_wood_landed");
+		this.add(30, server -> { }, client -> this.waitFor = () -> true, "69b_wood_fighting");
+		this.add(8, server -> {
+			ServerWorld world = server.getOverworld();
+			world.getEntitiesByClass(net.minecraft.entity.mob.MobEntity.class, new net.minecraft.util.math.Box(face[0]).expand(16),
+					e -> e.hasAttached(com.frostbound.livingtrees.TreeSpawns.WOKEN)).forEach(mob -> {
+						mob.setAiDisabled(true);
+						com.frostbound.livingtrees.TreeSpawns.ping(mob);
+					});
+			this.look(server, face[0].getX() + 0.5, face[0].getY() + 6, face[0].getZ() - 26, 0, 8);
+		}, client -> { }, "69c_wood_ping");
 	}
 
 	/** The giant mushrooms in a row and up close, a cap's underside, a sprout's countdown, and a stem's active layer. */

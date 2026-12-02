@@ -42,6 +42,7 @@
 		"vessels.PlayerEntityMixin"
 	],
 	"client": [
+		"altar.client.MinecraftClientAltarMixin",
 		"alpha.client.BossBarHudMixin",
 		"campfire.client.VideoOptionsScreenMixin",
 		"habanero.client.CookingPotScreenMixin",

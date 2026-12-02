@@ -1,0 +1,76 @@
+{
+	"variants": {
+		"axis=y,growth=old,protected=true": {
+			"model": "frostbound:block/living_bark_old"
+		},
+		"axis=x,growth=old,protected=true": {
+			"model": "frostbound:block/living_bark_old",
+			"x": 90,
+			"y": 90
+		},
+		"axis=z,growth=old,protected=true": {
+			"model": "frostbound:block/living_bark_old",
+			"x": 90
+		},
+		"axis=y,growth=old,protected=false": {
+			"model": "frostbound:block/living_bark_old_soft"
+		},
+		"axis=x,growth=old,protected=false": {
+			"model": "frostbound:block/living_bark_old_soft",
+			"x": 90,
+			"y": 90
+		},
+		"axis=z,growth=old,protected=false": {
+			"model": "frostbound:block/living_bark_old_soft",
+			"x": 90
+		},
+		"axis=y,growth=mature,protected=true": {
+			"model": "frostbound:block/living_bark_mature"
+		},
+		"axis=x,growth=mature,protected=true": {
+			"model": "frostbound:block/living_bark_mature",
+			"x": 90,
+			"y": 90
+		},
+		"axis=z,growth=mature,protected=true": {
+			"model": "frostbound:block/living_bark_mature",
+			"x": 90
+		},
+		"axis=y,growth=mature,protected=false": {
+			"model": "frostbound:block/living_bark_mature_soft"
+		},
+		"axis=x,growth=mature,protected=false": {
+			"model": "frostbound:block/living_bark_mature_soft",
+			"x": 90,
+			"y": 90
+		},
+		"axis=z,growth=mature,protected=false": {
+			"model": "frostbound:block/living_bark_mature_soft",
+			"x": 90
+		},
+		"axis=y,growth=young,protected=true": {
+			"model": "frostbound:block/living_bark_young"
+		},
+		"axis=x,growth=young,protected=true": {
+			"model": "frostbound:block/living_bark_young",
+			"x": 90,
+			"y": 90
+		},
+		"axis=z,growth=young,protected=true": {
+			"model": "frostbound:block/living_bark_young",
+			"x": 90
+		},
+		"axis=y,growth=young,protected=false": {
+			"model": "frostbound:block/living_bark_young_soft"
+		},
+		"axis=x,growth=young,protected=false": {
+			"model": "frostbound:block/living_bark_young_soft",
+			"x": 90,
+			"y": 90
+		},
+		"axis=z,growth=young,protected=false": {
+			"model": "frostbound:block/living_bark_young_soft",
+			"x": 90
+		}
+	}
+}

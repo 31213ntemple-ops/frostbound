@@ -695,6 +695,105 @@ public final class FrostboundConfig {
 		public int blendSporesPerPotion = 20;
 	}
 
+	public LivingTreeOptions livingTrees = new LivingTreeOptions();
+
+	public AltarOptions altar = new AltarOptions();
+
+	/** The Altar of the Ancients: what each proficiency level takes. */
+	public static final class AltarOptions {
+		/**
+		 * The offering for each level, in order (the first is level 1): item id → how many. Sharp but manageable: 48 living
+		 * wood to start. Ancient fragments drop from the trees' own mobs (to come).
+		 */
+		public java.util.List<java.util.Map<String, Integer>> tiers = defaultTiers();
+		/** How far from the altar (blocks, eyes to its middle) you can offer, take back, or make the offering. */
+		public double reach = 6.0;
+
+		private static java.util.List<java.util.Map<String, Integer>> defaultTiers() {
+			java.util.List<java.util.Map<String, Integer>> tiers = new java.util.ArrayList<>();
+			java.util.Map<String, Integer> one = new java.util.LinkedHashMap<>();
+			one.put("frostbound:living_wood", 48);
+			java.util.Map<String, Integer> two = new java.util.LinkedHashMap<>();
+			two.put("frostbound:living_wood", 128);
+			two.put("frostbound:ancient_fragment", 8);
+			java.util.Map<String, Integer> three = new java.util.LinkedHashMap<>();
+			three.put("frostbound:living_wood", 256);
+			three.put("frostbound:ancient_fragment", 24);
+			tiers.add(one);
+			tiers.add(two);
+			tiers.add(three);
+			return tiers;
+		}
+	}
+
+	/**
+	 * Living trees (the Wet Forested Caves' giant blue trees): their bark, mined with a pickaxe, and the node that guards it.
+	 * 20 ticks = 1 second.
+	 */
+	public static final class LivingTreeOptions {
+		/**
+		 * Bark: vanilla hardness (needs a restart). A pickaxe takes 30 × hardness / its speed ticks, before the multipliers
+		 * below: iron 12.5, diamond 9.4, wood 37.5.
+		 */
+		public float barkHardness = 2.5f;
+		/** How fast bark mines while the node guarding it is whole (iron: about 83 ticks, 4 s). */
+		public double protectedBarkSpeed = 0.15;
+		/** How fast bark mines once its node is broken (iron: 5 ticks). */
+		public double softBarkSpeed = 2.5;
+		/**
+		 * A node's toughness: each hit adds a pickaxe's mining speed (wood 2, stone 4, iron 6, diamond 8, netherite 9,
+		 * gold 12; anything else 1; explosions their damage) until it reaches this. 30: iron 5 hits, diamond and netherite 4.
+		 */
+		public float nodeIntegrity = 30.0f;
+		/** How long a node ruptures (swells, shudders, light spiralling in) before it bursts. The tell. */
+		public int nodeRuptureTicks = 24;
+		/** The light level a whole node casts on the block in front of it (0 for none). */
+		public int nodeLight = 10;
+		/** Breezes each broken node lets out (a random number from min to max). */
+		public int nodeBreezesMin = 1;
+		public int nodeBreezesMax = 2;
+		/** Once the node breaks, the bark softens outward from it: this many blocks deeper every tick. */
+		public int softenLayersPerTick = 1;
+		/** The softening stops this far from the node (blocks), a backstop on top of following only its own region's bark. */
+		public int softenReach = 64;
+
+		/** The chance (0-1) that mining a block of a tree's living wood (its flesh) wakes something in the tree. */
+		public double woodSpawnChance = 0.075;
+		/** What can wake, entity id → weight. Mobs only (anything else is skipped). */
+		public java.util.Map<String, Integer> woodSpawnPool = defaultWoodSpawnPool();
+		/** At most this many woken mobs about per player; past it, mining wakes nothing more until some are killed. */
+		public int maxAwakePerPlayer = 3;
+		/** How long a woken mob stirs in the hole it was mined out of (the tell) before it dives into the wood. */
+		public int stirTicks = 24;
+		/** Then it flies out on an arc this many blocks over the higher end (plus half a block a block it goes sideways)... */
+		public double arcRise = 4.0;
+		/** ...at this speed along it (blocks a tick), the flight taking arcMinTicks to arcMaxTicks. */
+		public double arcSpeed = 0.3;
+		public int arcMinTicks = 36;
+		public int arcMaxTicks = 70;
+		/** It lands on open ground outside the tree within this many blocks (sideways) of where it woke... */
+		public int landingReach = 16;
+		/** ...best this far out (out in the open, not against the trunk)... */
+		public double landingDistance = 8.0;
+		/** ...with this much room on every side of it (blocks) and a block over its head. */
+		public double landingRoom = 1.0;
+		/** How long it glows once it's out, and every time it's pinged. */
+		public int glowTicks = 80;
+		/** Not hurt for this long, it pings its miner again (a glow, a call from its direction, a light over it). */
+		public int pingTicks = 300;
+		/** How fast grown living wood mines while you have Unrest (a woken mob of yours is still about). */
+		public double unrestWoodSpeed = 0.25;
+
+		/** Placeholders until the tree's own mobs exist (they come with proficiency levels). */
+		private static java.util.Map<String, Integer> defaultWoodSpawnPool() {
+			java.util.Map<String, Integer> pool = new java.util.LinkedHashMap<>();
+			pool.put("minecraft:zombie", 4);
+			pool.put("minecraft:skeleton", 3);
+			pool.put("minecraft:spider", 2);
+			return pool;
+		}
+	}
+
 	public GiantMushroomOptions giantMushrooms = new GiantMushroomOptions();
 
 	/** Giant mushrooms: the cap (hoe, sprouts) and stem (axe, layer by layer) minigames. 20 ticks = 1 second. */
@@ -899,6 +998,12 @@ public final class FrostboundConfig {
 				}
 				if (config.giantMushrooms.hoeBlocks == null) {
 					config.giantMushrooms.hoeBlocks = new HoeBlocks();
+				}
+				if (config.livingTrees == null) {
+					config.livingTrees = new LivingTreeOptions();
+				}
+				if (config.altar == null) {
+					config.altar = new AltarOptions();
 				}
 				if (config.dryCaves == null) {
 					config.dryCaves = new DryCavesOptions();
