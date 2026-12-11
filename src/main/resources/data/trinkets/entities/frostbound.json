@@ -4,6 +4,7 @@
 	],
 	"slots": [
 		"chest/necklace",
-		"ability/scroll"
+		"ability/scroll",
+		"hand/glove"
 	]
 }

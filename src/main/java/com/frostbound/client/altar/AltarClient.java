@@ -38,27 +38,57 @@ public final class AltarClient {
 	/** This player's level, and what the next one takes (empty at the top). */
 	static int level;
 	static List<Proficiency.Requirement> next = List.of();
+	/** The highest level, and what the trees wake at each level (from the server). */
+	static int max;
+	static List<List<net.minecraft.util.Identifier>> awakens = List.of();
 
 	/** The icon the crosshair's on: the altar and which requirement. */
 	record Aimed(BlockPos altar, int index) {}
 
 	static @Nullable Aimed aimed;
+	/** This player's rites (one per unlocked mob) and the top rank, from the server. */
+	static List<com.frostbound.altar.Rites.Rite> rites = List.of();
+	static int maxRank = 3;
+
+	/**
+	 * Whether use is still held since the last sneak-use (vanilla repeats a held use every 4 ticks, which laid a stack
+	 * down and took it straight back), and ticks until the next sneak-use may be sent.
+	 */
+	private static boolean useHeld;
+	private static int cooldown;
 
 	private AltarClient() {}
 
 	public static void init() {
 		ClientPlayNetworking.registerGlobalReceiver(Proficiency.SyncPayload.ID, (payload, context) -> {
 			level = payload.level();
+			max = payload.max();
 			next = List.copyOf(payload.next());
+			awakens = payload.awakens().stream().map(List::copyOf).toList();
+		});
+		ClientPlayNetworking.registerGlobalReceiver(com.frostbound.altar.Rites.SyncPayload.ID, (payload, context) -> {
+			rites = List.copyOf(payload.rites());
+			maxRank = payload.maxRank();
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			rites = List.of();
 			level = 0;
+			max = 0;
 			next = List.of();
+			awakens = List.of();
 			aimed = null;
 		});
 		BlockEntityRendererFactories.register(AncientAltar.ANCIENT_ALTAR_ENTITY, AltarRenderer::new);
 		AncientAltarBlock.openScreen = pos -> MinecraftClient.getInstance().setScreen(new AltarScreen(pos));
-		ClientTickEvents.END_CLIENT_TICK.register(AltarClient::findAimed);
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			findAimed(client);
+			if (cooldown > 0) {
+				cooldown--;
+			}
+			if (!client.options.useKey.isPressed()) {
+				useHeld = false;
+			}
+		});
 		HudRenderCallback.EVENT.register((context, tickCounter) -> drawHover(context));
 	}
 
@@ -68,6 +98,23 @@ public final class AltarClient {
 
 	public static List<Proficiency.Requirement> next() {
 		return next;
+	}
+
+	public static int max() {
+		return max;
+	}
+
+	public static List<com.frostbound.altar.Rites.Rite> rites() {
+		return rites;
+	}
+
+	public static int maxRank() {
+		return maxRank;
+	}
+
+	/** What the trees wake from {@code level} on (empty if the server didn't say). */
+	public static List<net.minecraft.util.Identifier> awakens(int level) {
+		return level >= 0 && level < awakens.size() ? awakens.get(level) : List.of();
 	}
 
 	/** Which icon of a nearby altar the crosshair is on, if any (the nearest). */
@@ -106,7 +153,8 @@ public final class AltarClient {
 
 	/**
 	 * A sneak-use: on an icon, or with the crosshair on an altar, ask the server to lay down what's in hand or take the
-	 * icon's item back. True if it was an altar's (so nothing else happens: a held block isn't placed on it).
+	 * icon's item back. True if it was an altar's (so nothing else happens: a held block isn't placed on it). Only a
+	 * fresh press counts: while use is held, or within {@code altar.useCooldownTicks} of the last, it's swallowed.
 	 */
 	public static boolean sneakUse(MinecraftClient client) {
 		if (client.player == null || !client.player.isSneaking() || client.player.isSpectator()) {
@@ -124,6 +172,11 @@ public final class AltarClient {
 		if (altar == null) {
 			return false;
 		}
+		if (useHeld || cooldown > 0) {
+			return true;
+		}
+		useHeld = true;
+		cooldown = FrostboundConfig.get().altar.useCooldownTicks;
 		ClientPlayNetworking.send(new AltarOfferings.UsePayload(altar, item));
 		client.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
 		return true;

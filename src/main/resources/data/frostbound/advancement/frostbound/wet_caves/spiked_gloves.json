@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/wet_caves/piglin_commander",
+	"display": {
+		"icon": {
+			"id": "frostbound:spiked_gloves"
+		},
+		"title": {
+			"translate": "advancements.frostbound.wet_caves.spiked_gloves.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.wet_caves.spiked_gloves.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"gloves": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": "frostbound:spiked_gloves"
+					}
+				]
+			}
+		}
+	}
+}

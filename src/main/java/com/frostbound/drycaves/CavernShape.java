@@ -319,6 +319,14 @@ public final class CavernShape {
 		return total == 0 ? 0 : inside / total;
 	}
 
+	/**
+	 * Whether the biome source puts the caves in this cell at every height the mask looks at, before anything else (a
+	 * core nearby) is asked: cheap, for a first look over a wide area (the Wayward Spores' search).
+	 */
+	public boolean isBiomeCell(int bx, int bz) {
+		return rawCell(bx, bz);
+	}
+
 	/** Whether the biome cell is the caves at every height the mask looks at (the cavern only opens in these). */
 	public boolean isCavesCell(int bx, int bz) {
 		return cell(bx, bz);

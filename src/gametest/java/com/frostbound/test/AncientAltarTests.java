@@ -176,6 +176,8 @@ public class AncientAltarTests implements FabricGameTest {
 
 		check(AltarOfferings.offer(player, pos), "the offering is made once it's all there");
 		check(Proficiency.level(player) == 1 && altar.offered(player.getUuid(), wood) == 0, "level 1, the wood used up");
+		check(player.getInventory().count(com.frostbound.wetcaves.WetCaves.RITUAL_RESIDUE) == com.frostbound.altar.Rites.residueFor(1)
+				&& com.frostbound.altar.Rites.residueFor(1) > 0, "the level brings ritual residue");
 		List<Proficiency.Requirement> two = Proficiency.requirements(1);
 		check(two.stream().anyMatch(r -> r.item() == wood && r.count() > 48) && two.stream().anyMatch(r -> r.item() == Materials.ANCIENT_FRAGMENT),
 				"level 2 wants more wood and ancient fragments: " + two);
@@ -184,6 +186,75 @@ public class AncientAltarTests implements FabricGameTest {
 		Proficiency.set(player, Proficiency.maxLevel());
 		check(Proficiency.requirements(Proficiency.level(player)).isEmpty() && !AltarOfferings.offer(player, pos), "nothing more at the top level");
 		world.setBlockState(pos, Blocks.AIR.getDefaultState());
+		ctx.complete();
+	}
+
+	/**
+	 * Offerings over a stack: one sneak-use lays the held item down and the same item from the rest of the inventory, up
+	 * to what's still wanted (128 wood for level 2 from three stacks, the rest left), never a renamed stack that isn't in
+	 * hand. Uses from the client closer together than {@code altar.useCooldownTicks} are ignored, so a held or doubled
+	 * click can't lay a stack down and take it straight back.
+	 */
+	@GameTest(templateName = EMPTY_STRUCTURE, tickLimit = 60)
+	public void layingTakesTheWholeOffering(TestContext ctx) {
+		ServerWorld world = ctx.getWorld();
+		BlockPos pos = ctx.getAbsolutePos(new BlockPos(2, 1, 2));
+		world.setBlockState(pos, AncientAltar.ANCIENT_ALTAR.getDefaultState());
+		ServerPlayerEntity player = ImbuementTests.serverPlayer(ctx);
+		player.refreshPositionAndAngles(pos.getX() + 0.5, pos.getY(), pos.getZ() - 2.5, 0, 0);
+		AncientAltarBlockEntity altar = (AncientAltarBlockEntity) world.getBlockEntity(pos);
+		Item wood = Materials.LIVING_WOOD_ITEM;
+		Proficiency.set(player, 1);
+		int wanted = Proficiency.requirements(1).stream().filter(r -> r.item() == wood).findFirst().orElseThrow().count();
+		check(wanted > 64, "level 2 wants more than a stack of wood: " + wanted);
+
+		player.getInventory().clear();
+		player.setStackInHand(Hand.MAIN_HAND, new ItemStack(wood, 64));
+		player.getInventory().setStack(9, new ItemStack(wood, 64));
+		player.getInventory().setStack(20, new ItemStack(wood, 64));
+		ItemStack named = new ItemStack(wood, 64);
+		named.set(net.minecraft.component.DataComponentTypes.CUSTOM_NAME, Text.literal("Keepsake"));
+		player.getInventory().setStack(3, named);
+		check(AltarOfferings.use(player, pos, null) == AltarOfferings.Use.OFFERED, "laid down");
+		check(altar.offered(player.getUuid(), wood) == wanted, "all " + wanted + " laid in one use, got " + altar.offered(player.getUuid(), wood));
+		check(player.getMainHandStack().isEmpty(), "the hand's stack went first");
+		check(player.getInventory().count(wood) == 64 * 4 - wanted, "the rest stays with you: " + player.getInventory().count(wood));
+		check(player.getInventory().getStack(3).getCount() == 64, "a renamed stack isn't taken");
+		check(AltarOfferings.use(player, pos, null) == AltarOfferings.Use.NOTHING && altar.offered(player.getUuid(), wood) == wanted, "an empty hand lays nothing more");
+
+		// The client's uses: a second within the cooldown is ignored, so the wood isn't taken straight back.
+		AltarOfferings.UsePayload aimed = new AltarOfferings.UsePayload(pos, java.util.Optional.of(wood));
+		player.setStackInHand(Hand.MAIN_HAND, ItemStack.EMPTY);
+		AltarOfferings.onUsePayload(player, aimed);
+		int afterFirst = altar.offered(player.getUuid(), wood);
+		check(afterFirst == 0, "an aimed use takes it all back");
+		player.setStackInHand(Hand.MAIN_HAND, player.getInventory().getStack(9).copy());
+		AltarOfferings.onUsePayload(player, new AltarOfferings.UsePayload(pos, java.util.Optional.empty()));
+		check(altar.offered(player.getUuid(), wood) == 0, "a use right after is ignored");
+		ctx.runAtTick(com.frostbound.config.FrostboundConfig.get().altar.useCooldownTicks + 2, () -> {
+			player.setStackInHand(Hand.MAIN_HAND, new ItemStack(wood, 64));
+			AltarOfferings.onUsePayload(player, new AltarOfferings.UsePayload(pos, java.util.Optional.empty()));
+			check(altar.offered(player.getUuid(), wood) > 0, "after the cooldown it works again");
+			world.setBlockState(pos, Blocks.AIR.getDefaultState());
+			ctx.complete();
+		});
+	}
+
+	/** What each level wakes: the planned mobs, by level, named in the lang file (the screen shows them). */
+	@GameTest(templateName = EMPTY_STRUCTURE)
+	public void eachLevelWakesMore(TestContext ctx) {
+		List<net.minecraft.util.Identifier> start = Proficiency.awakens(0);
+		check(start.stream().map(net.minecraft.util.Identifier::getPath).toList().equals(List.of("overgrown_zombie", "reclaimed_skeleton", "forestling")),
+				"level 0: " + start);
+		check(Proficiency.awakens(1).size() == 3 && Proficiency.awakens(2).size() == 1 && Proficiency.awakens(3).size() == 1, "then 3, 1 and 1");
+		check(Proficiency.awakens(-1).isEmpty() && Proficiency.awakens(99).isEmpty(), "nothing outside the levels");
+		for (int level = 0; level <= Proficiency.maxLevel(); level++) {
+			for (net.minecraft.util.Identifier id : Proficiency.awakens(level)) {
+				String key = "entity." + id.getNamespace() + "." + id.getPath();
+				check(!Text.translatable(key).getString().equals(key), key + " has a name");
+			}
+		}
+		check(Text.translatable("entity.frostbound.son_of_the_forest").getString().equals("Son of the Forest"), "names read as written");
 		ctx.complete();
 	}
 

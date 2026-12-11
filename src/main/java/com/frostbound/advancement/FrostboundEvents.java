@@ -38,6 +38,12 @@ public final class FrostboundEvents extends AbstractCriterion<FrostboundEvents.C
 	/** A blended potion came out of a Mixing Cauldron, and one of five potions. */
 	public static final String BLEND = "blend";
 	public static final String BLEND_FIVE = "blend_five";
+	/** Mining a living tree's wood woke something. */
+	public static final String AWAKEN = "awaken";
+	/** An offering at the Altar of the Ancients raised the player's proficiency. */
+	public static final String PROFICIENCY = "proficiency";
+	/** A rite was raised at the altar. */
+	public static final String RITE = "rite";
 
 	public static final FrostboundEvents CRITERION = Registry.register(Registries.CRITERION, Frostbound.id("event"), new FrostboundEvents());
 

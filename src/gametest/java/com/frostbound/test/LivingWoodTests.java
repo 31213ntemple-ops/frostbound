@@ -116,6 +116,7 @@ public class LivingWoodTests implements FabricGameTest {
 		Restore restore = new Restore();
 		OPTIONS.woodSpawnChance = 1.0;
 		OPTIONS.woodSpawnPool = Map.of("minecraft:spider", 1);
+		OPTIONS.proficiencyPool = false;
 		OPTIONS.pingTicks = 100000;
 		ServerPlayerEntity player = ImbuementTests.serverPlayer(ctx);
 		player.setPosition(mid.east(HALF + 2).toBottomCenterPos());
@@ -176,6 +177,7 @@ public class LivingWoodTests implements FabricGameTest {
 		Script script = new Script(ctx, world, mid);
 		Restore restore = new Restore();
 		OPTIONS.woodSpawnPool = Map.of("minecraft:spider", 1);
+		OPTIONS.proficiencyPool = false;
 		OPTIONS.glowTicks = 40;
 		ServerPlayerEntity player = ImbuementTests.serverPlayer(ctx);
 		MobEntity[] woke = new MobEntity[1];
@@ -225,6 +227,7 @@ public class LivingWoodTests implements FabricGameTest {
 		Restore restore = new Restore();
 		OPTIONS.woodSpawnChance = 1.0;
 		OPTIONS.woodSpawnPool = Map.of("minecraft:spider", 1);
+		OPTIONS.proficiencyPool = false;
 		OPTIONS.maxAwakePerPlayer = 1;
 		ServerPlayerEntity player = ImbuementTests.serverPlayer(ctx);
 		script.at(0, () -> {
@@ -302,12 +305,14 @@ public class LivingWoodTests implements FabricGameTest {
 	private static final class Restore implements Runnable {
 		final double chance = OPTIONS.woodSpawnChance;
 		final Map<String, Integer> pool = OPTIONS.woodSpawnPool;
+		final boolean proficiency = OPTIONS.proficiencyPool;
 		final int ping = OPTIONS.pingTicks, glow = OPTIONS.glowTicks, max = OPTIONS.maxAwakePerPlayer;
 
 		@Override
 		public void run() {
 			OPTIONS.woodSpawnChance = this.chance;
 			OPTIONS.woodSpawnPool = this.pool;
+			OPTIONS.proficiencyPool = this.proficiency;
 			OPTIONS.pingTicks = this.ping;
 			OPTIONS.glowTicks = this.glow;
 			OPTIONS.maxAwakePerPlayer = this.max;

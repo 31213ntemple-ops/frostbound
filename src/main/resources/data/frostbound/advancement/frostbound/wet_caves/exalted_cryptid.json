@@ -1,0 +1,28 @@
+{
+	"parent": "frostbound:frostbound/wet_caves/proficiency",
+	"display": {
+		"icon": {
+			"id": "frostbound:exalted_cryptid_spawn_egg"
+		},
+		"title": {
+			"translate": "advancements.frostbound.wet_caves.exalted_cryptid.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.wet_caves.exalted_cryptid.description"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"exalted": {
+			"trigger": "minecraft:player_killed_entity",
+			"conditions": {
+				"entity": {
+					"type": "frostbound:exalted_cryptid"
+				}
+			}
+		}
+	}
+}

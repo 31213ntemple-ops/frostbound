@@ -158,9 +158,6 @@ public final class FrostboundConfig {
 		/** Extra durability as a share of the piece's normal durability: Cold adds this (0.25 = +25%), Icy adds icyDurability on top. */
 		public double coldDurability = 0.25;
 		public double icyDurability = 0.15;
-		/** Extra attack damage on a weapon once Cold, and further once Frozen. */
-		public double coldAttackDamage = 0.5;
-		public double frozenAttackDamage = 0.5;
 	}
 
 	/**
@@ -186,8 +183,6 @@ public final class FrostboundConfig {
 		public Tiered quenched = new Tiered(0.06, 0.12);
 		/** Turtle shell, Tidefrost: extra seconds of the helmet's Water Breathing. */
 		public Tiered tidefrost = new Tiered(10, 20);
-		/** Weapons, Frostbite: seconds of Slowness a melee hit gives the target. */
-		public Tiered frostbite = new Tiered(2, 4);
 
 		/** Puts back the default of any pair missing from the file. */
 		void fillMissing() {
@@ -578,6 +573,177 @@ public final class FrostboundConfig {
 		public int leaderlessTicks = 120;
 	}
 
+	public WetCavesOptions wetCaves = new WetCavesOptions();
+
+	/**
+	 * Wet Forested Caves: the cavern itself (living trees, monoliths, the altar, its weather), the living trees' own
+	 * mobs, Entrapment, the Piglin Commander and the Spiked Gloves. 20 ticks = 1 second.
+	 */
+	public static final class WetCavesOptions {
+		/** The biome and its caverns generate in new chunks (needs a restart; generated chunks keep what they have). */
+		public boolean generate = true;
+		/** Tough As Nails temperature anywhere in the caves: ICY, COLD, NEUTRAL, WARM or HOT. */
+		public String temperature = "NEUTRAL";
+		/** Cave centres are looked for one per square region this many blocks across (fewer, bigger gaps: raise it). */
+		public int regionSize = 768;
+		/** Weather: how long the clear spells last (a random length between the two), then cloud, then rain. */
+		public int clearMinTicks = 6000;
+		public int clearMaxTicks = 14000;
+		public int cloudMinTicks = 1800;
+		public int cloudMaxTicks = 3600;
+		public int rainMinTicks = 1600;
+		public int rainMaxTicks = 4000;
+		/** The chance a cloudy spell turns to rain (else it clears). */
+		public double rainChance = 0.6;
+
+		/** Entrapment: how much slower you are (0.3 = 30%), blocks moved per bite, and each bite's damage (more a level). */
+		public double entrapmentSlowness = 0.3;
+		public double entrapmentStrainPerHurt = 3.0;
+		public float entrapmentDamage = 1.0f;
+		/** Entrapping (the enchantment): chance a hit entraps, per level (0.05: 5/10/15%), and for how long. */
+		public double entrappingChancePerLevel = 0.05;
+		public int entrappingTicks = 30;
+
+		/**
+		 * How fast each of the trees' mobs walks (a zombie is 0.23, a skeleton 0.25, a sprinting player about 0.13 × 2.5).
+		 * They're all a little quicker than the vanilla mob they're built on.
+		 */
+		public double zombieSpeed = 0.27;
+		public double skeletonSpeed = 0.29;
+		public double forestlingSpeed = 0.25;
+		public double huskSpeed = 0.28;
+		public double cryptidSpeed = 0.32;
+		public double sonSpeed = 0.23;
+		public double discipleSpeed = 0.29;
+		public double exaltedSpeed = 0.33;
+
+		/** Overgrown Zombie: the glyph throw's tell, recovery, how far off to the side it lands, how long it lasts. */
+		public int glyphTellTicks = 20;
+		public int glyphRecoveryTicks = 16;
+		public double glyphThrowDistance = 5.0;
+		public int glyphLifetimeTicks = 3600;
+
+		/** Forestling: the distance it keeps, its hops (speed sideways, lift, time between), its spit and the seed pod. */
+		public double forestlingKeepAway = 8.0;
+		public double forestlingHopSpeed = 0.62;
+		public double forestlingHopLift = 0.62;
+		public int forestlingHopCooldownTicks = 30;
+		public int forestlingSpitTellTicks = 14;
+		public int forestlingSpitCooldownTicks = 50;
+		public double forestlingSeedSpeed = 0.42;
+		public int forestlingSeedEntrapTicks = 80;
+
+		/** Cryptic Husk: the split's tell and how far apart the three stand. */
+		public int huskSplitTellTicks = 24;
+		public double huskSplitRadius = 2.5;
+
+		/** Archaic Cryptid: the dash (range, tell, speed, recovery, time between) and the invisibility a hit gives it. */
+		public double cryptidDashRange = 10.0;
+		public int cryptidDashTellTicks = 16;
+		public double cryptidDashSpeed = 1.15;
+		public int cryptidDashRecoveryTicks = 16;
+		public int cryptidDashCooldownTicks = 40;
+		public int cryptidHitInvisibleTicks = 20;
+		/** Archaic Cryptid's ambush (once veiled): its tell, how high over you, how long it hangs, the recovery, time between. */
+		public int cryptidAmbushTellTicks = 16;
+		public double cryptidAmbushHeight = 5.0;
+		public int cryptidHangTicks = 24;
+		public int cryptidAmbushRecoveryTicks = 20;
+		public int cryptidAmbushCooldownTicks = 120;
+		/** Damage taken while it hangs in the air (1.2 = 20% more), and how long its arrow entraps. */
+		public float cryptidAirborneDamage = 1.2f;
+		public int cryptidArrowEntrapTicks = 60;
+
+		/** Son of the Forest: shield (how close you must be for it to raise it, how long an axe puts it down). */
+		public double sonShieldRange = 5.0;
+		public int sonShieldDisabledTicks = 100;
+		/** Son of the Forest: further than this, it takes up its crossbow (and the axe back within this less 2). */
+		public double sonCrossbowRange = 7.0;
+		public int sonCrossbowChargeTicks = 24;
+		/** Son of the Forest: the armour breaking (the tell before its second half). */
+		public int sonShedTellTicks = 24;
+		/** Son of the Forest's Rush: ranges it starts from, tell, speed, how far, what a hit does, the stun and shield after a miss. */
+		public double sonRushMinRange = 4.0;
+		public double sonRushRange = 14.0;
+		public int sonRushTellTicks = 24;
+		public double sonRushSpeed = 0.65;
+		public double sonRushDistance = 12.0;
+		public float sonRushDamage = 7.0f;
+		public double sonRushKnockback = 1.8;
+		public int sonRushSlowTicks = 60;
+		public int sonRushStunTicks = 40;
+		public int sonRushMissShieldTicks = 100;
+		public int sonRushCooldownTicks = 120;
+
+		/** Ancient Disciple: how high it hovers, the glyph's tell, size and damage, then the drained and recharge times. */
+		public double discipleHoverHeight = 3.5;
+		public int discipleGlyphTellTicks = 30;
+		public int discipleGlyphRadius = 8;
+		public float discipleGlyphDamage = 10.0f;
+		public int discipleDrainedTicks = 60;
+		public int discipleRechargeTicks = 20;
+
+		/** Exalted Cryptid: echoes a dash makes (and with the anchor up), the most about at once. */
+		public int exaltedEchoes = 3;
+		public int exaltedAnchoredEchoes = 5;
+		public int exaltedMaxEchoes = 5;
+		/** Exalted Cryptid's dash: range, how far round you the bodies stand, tell, speed, the tick the bodies swap, recovery, time between. */
+		public double exaltedDashRange = 14.0;
+		public double exaltedDashRadius = 5.5;
+		public int exaltedDashTellTicks = 20;
+		public double exaltedDashSpeed = 1.25;
+		public int exaltedSwapTick = 3;
+		public int exaltedDashRecoveryTicks = 16;
+		public int exaltedDashCooldownTicks = 70;
+		/** Echoes fade this long after a dash (unless the anchor stands). */
+		public int exaltedEchoLingerTicks = 20;
+		/** The anchor: sent out at this share of health, its running speed (a multiplier). */
+		public float exaltedAnchorHealth = 0.66f;
+		public double exaltedAnchorSpeed = 1.45;
+
+		/** Piglin Commander: speed (a sprinting player is about 0.13 × 2.5), the call's tell, crossbow range. */
+		public double commanderSpeed = 0.33;
+		public int commanderRallyTellTicks = 24;
+		public double commanderCrossbowRange = 9.0;
+
+		/** Spiked Gloves: armour, and the thorns damage (a random whole number between the two) on whatever hits you from behind. */
+		public double glovesArmor = 4.0;
+		public int glovesThornsMin = 1;
+		public int glovesThornsMax = 4;
+	}
+
+	/** Items that lead the way to places: the Wayward Spores (Dry Forested Caves) and the Bone Compass (an Alpha's den). */
+	public LocatorOptions locators = new LocatorOptions();
+
+	public static final class LocatorOptions {
+		/**
+		 * Wayward Spores: how far they sense a cave, in blocks each way along x and z (6000 = a 12,000 × 12,000 square
+		 * round you). Height doesn't count: standing over a cave is like standing in it.
+		 */
+		public int sporeRange = 6000;
+		/**
+		 * Distances (blocks, nearest point of a cave) for growth stages 1 to 5: within the first the spores wake (stage 1),
+		 * within the last they're fully grown (you're over the cave, or right by it). Beyond the first, or no cave: stage 0.
+		 */
+		public int[] sporeStageDistances = {6000, 3000, 1200, 400, 48};
+		/** The tendril grown from podzol: how many blocks long, and ticks between one block and the next. */
+		public int tendrilLength = 12;
+		public int tendrilTicksPerBlock = 3;
+		/** Ticks before the spores can grow another tendril. */
+		public int tendrilCooldownTicks = 100;
+		/**
+		 * Bone Compass: how far it looks for a den, in blocks (128640 = 201 spacings of the old 640-block den grid). Dens
+		 * only go out as far as their last ring (worldgen/structure_set/wolf_dens.json), so this rarely matters.
+		 */
+		public double compassRange = 128640;
+		/** Bone Compass: damage it deals while held in either hand (1 = half a heart), and how often. Ignores armour. */
+		public float compassDamage = 1.0f;
+		public int compassDamageIntervalTicks = 60;
+		/** Bone Compass: time it spends searching per server tick (milliseconds), and how long before it searches again after finding nothing. */
+		public double compassSearchMillisPerTick = 4.0;
+		public int compassRetryTicks = 600;
+	}
+
 	/** The gear made from the Dry Forested Caves: Fireglade armour, the mushroom tools, the Nether Blade, the Savanna Bow. */
 	public CaveGearOptions caveGear = new CaveGearOptions();
 
@@ -708,6 +874,42 @@ public final class FrostboundConfig {
 		public java.util.List<java.util.Map<String, Integer>> tiers = defaultTiers();
 		/** How far from the altar (blocks, eyes to its middle) you can offer, take back, or make the offering. */
 		public double reach = 6.0;
+		/**
+		 * Sneak-uses closer together than this (ticks) are ignored, and holding use does nothing more after the first:
+		 * otherwise a held click laid a stack down and took it straight back.
+		 */
+		public int useCooldownTicks = 8;
+		/**
+		 * What the trees can wake at each proficiency level, in order (the first from the start, level 0; then what
+		 * each level adds): entity ids. The altar's screen shows them; the pool joins them as the mobs arrive.
+		 */
+		public java.util.List<java.util.List<String>> awakens = defaultAwakens();
+		/**
+		 * How often the trees wake each level's mobs, by the level that unlocks them (the first is level 0): every mob of
+		 * that level gets this weight in the pool, so the lower levels stay the more common.
+		 */
+		public java.util.List<Integer> tierWeights = new java.util.ArrayList<>(java.util.List.of(12, 6, 3, 2));
+		/** Ritual residue each level brings (the first is level 1; the last goes on for any past the list). */
+		public java.util.List<Integer> residuePerLevel = new java.util.ArrayList<>(java.util.List.of(3, 4, 5));
+		/** The rites: the highest rank of Lure or Bounty a mob can have. */
+		public int maxRiteRank = 3;
+		/** Rank r of a rite costs r × this residue, r × riteWoodPerRank living wood and r × riteDropPerRank of the mob's own drop. */
+		public int riteResiduePerRank = 1;
+		public int riteWoodPerRank = 32;
+		public int riteDropPerRank = 4;
+		/** The mob's own drop the rites ask for (entity id → item id); anything not listed asks for ancient fragments. */
+		public java.util.Map<String, String> riteDrops = new java.util.LinkedHashMap<>(java.util.Map.of(
+				"frostbound:forestling", "frostbound:enchanted_vines"));
+		/** Lure: a mob's weight in the trees' pool is multiplied by 1 + this × its rank. */
+		public double lurePerRank = 0.5;
+
+		private static java.util.List<java.util.List<String>> defaultAwakens() {
+			return new java.util.ArrayList<>(java.util.List.of(
+					new java.util.ArrayList<>(java.util.List.of("frostbound:overgrown_zombie", "frostbound:reclaimed_skeleton", "frostbound:forestling")),
+					new java.util.ArrayList<>(java.util.List.of("frostbound:cryptic_husk", "frostbound:archaic_cryptid", "frostbound:son_of_the_forest")),
+					new java.util.ArrayList<>(java.util.List.of("frostbound:ancient_disciple")),
+					new java.util.ArrayList<>(java.util.List.of("frostbound:exalted_cryptid"))));
+		}
 
 		private static java.util.List<java.util.Map<String, Integer>> defaultTiers() {
 			java.util.List<java.util.Map<String, Integer>> tiers = new java.util.ArrayList<>();
@@ -759,7 +961,12 @@ public final class FrostboundConfig {
 
 		/** The chance (0-1) that mining a block of a tree's living wood (its flesh) wakes something in the tree. */
 		public double woodSpawnChance = 0.075;
-		/** What can wake, entity id → weight. Mobs only (anything else is skipped). */
+		/**
+		 * Whether what wakes is the miner's proficiency pool: every mob the Altar of the Ancients' levels they've reached
+		 * unlock ({@code altar.awakens}, weighted by {@code altar.tierWeights} and their Lure rites).
+		 */
+		public boolean proficiencyPool = true;
+		/** Extra mobs that can wake on top of the proficiency pool, entity id → weight (a data pack's, say). Mobs only. */
 		public java.util.Map<String, Integer> woodSpawnPool = defaultWoodSpawnPool();
 		/** At most this many woken mobs about per player; past it, mining wakes nothing more until some are killed. */
 		public int maxAwakePerPlayer = 3;
@@ -784,13 +991,21 @@ public final class FrostboundConfig {
 		/** How fast grown living wood mines while you have Unrest (a woken mob of yours is still about). */
 		public double unrestWoodSpeed = 0.25;
 
-		/** Placeholders until the tree's own mobs exist (they come with proficiency levels). */
+		/** Empty: the trees' own mobs come through the proficiency pool. */
 		private static java.util.Map<String, Integer> defaultWoodSpawnPool() {
-			java.util.Map<String, Integer> pool = new java.util.LinkedHashMap<>();
-			pool.put("minecraft:zombie", 4);
-			pool.put("minecraft:skeleton", 3);
-			pool.put("minecraft:spider", 2);
-			return pool;
+			return new java.util.LinkedHashMap<>();
+		}
+
+		/**
+		 * The pool's placeholders from before the trees had mobs of their own (zombies, skeletons and spiders, at exactly
+		 * these weights). Config files written back then still list them, which woke vanilla mobs from the wood: they're
+		 * taken out on load. Anything else in the pool (a data pack's or a player's own) stays.
+		 */
+		static final java.util.Map<String, Integer> OLD_PLACEHOLDERS = java.util.Map.of(
+				"minecraft:zombie", 4, "minecraft:skeleton", 3, "minecraft:spider", 2);
+
+		public static void dropOldPlaceholders(java.util.Map<String, Integer> pool) {
+			OLD_PLACEHOLDERS.forEach((id, weight) -> pool.remove(id, weight));
 		}
 	}
 
@@ -1005,8 +1220,37 @@ public final class FrostboundConfig {
 				if (config.altar == null) {
 					config.altar = new AltarOptions();
 				}
+				if (config.altar.tiers == null) {
+					config.altar.tiers = AltarOptions.defaultTiers();
+				}
+				if (config.altar.awakens == null) {
+					config.altar.awakens = AltarOptions.defaultAwakens();
+				}
+				AltarOptions altarDefaults = new AltarOptions();
+				if (config.altar.tierWeights == null) {
+					config.altar.tierWeights = altarDefaults.tierWeights;
+				}
+				if (config.altar.residuePerLevel == null) {
+					config.altar.residuePerLevel = altarDefaults.residuePerLevel;
+				}
+				if (config.altar.riteDrops == null) {
+					config.altar.riteDrops = altarDefaults.riteDrops;
+				}
+				if (config.livingTrees.woodSpawnPool == null) {
+					config.livingTrees.woodSpawnPool = new java.util.LinkedHashMap<>();
+				}
+				LivingTreeOptions.dropOldPlaceholders(config.livingTrees.woodSpawnPool);
+				if (config.wetCaves == null) {
+					config.wetCaves = new WetCavesOptions();
+				}
 				if (config.dryCaves == null) {
 					config.dryCaves = new DryCavesOptions();
+				}
+				if (config.locators == null) {
+					config.locators = new LocatorOptions();
+				}
+				if (config.locators.sporeStageDistances == null || config.locators.sporeStageDistances.length < 5) {
+					config.locators.sporeStageDistances = new LocatorOptions().sporeStageDistances;
 				}
 				if (config.caveGear == null) {
 					config.caveGear = new CaveGearOptions();

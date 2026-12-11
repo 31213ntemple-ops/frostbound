@@ -1,0 +1,14 @@
+{
+	"structures": [
+		{
+			"structure": "frostbound:wet_cave",
+			"weight": 1
+		}
+	],
+	"placement": {
+		"type": "minecraft:random_spread",
+		"spacing": 1,
+		"separation": 0,
+		"salt": 1466262101
+	}
+}

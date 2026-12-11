@@ -21,7 +21,7 @@ import java.util.Map;
  *
  *  - Heart of the Safari: an anatomical heart under a cap of dirt and savanna grass, an acacia growing out of the top.
  *    It beats twice, then the pulse climbs the trunk and lights the canopy.
- *  - Duplex Crystal: a cyan and a magenta crystal grown together on a rock, a glint sweeping across.
+ *  - (The Duplex Crystal moved to WetCaveArt.)
  *  - Hallucinogenic Condensation: a round flask of swirling dream colours.
  *  - Luminescence: three glowing motes that twinkle in turn.
  *  - Silk: a spool of shimmering thread, a loose end curling off.
@@ -44,7 +44,6 @@ public class CaveItemArt {
 
 	public static void main(String[] args) throws Exception {
 		heart();
-		duplex();
 		condensation();
 		luminescence();
 		silk();
@@ -170,61 +169,6 @@ public class CaveItemArt {
 
 	// ---- Duplex Crystal ----
 
-	static void duplex() throws Exception {
-		Map<Character, Integer> p = pal(
-				"k=0C1018",
-				"1=0E3E5A", "2=167A96", "3=2EB8D0", "4=8AF0F6",   // cyan, dark to light
-				"5=4A0E46", "6=8E1C80", "7=C83CB4", "8=F48CE2",   // magenta
-				"w=FFFFFF",
-				"g=3A3E46", "G=5E626C", "h=7E8490");               // rock
-		String[] rows = {
-				"................",
-				".....k..........",
-				"....k4k.........",
-				"...k432k........",
-				"..k4432k..k.....",
-				"..k4432k.k8k....",
-				"..k44321k876k...",
-				"..k44321k8876k..",
-				"..k4w321k8876k..",
-				"..k44321k8w65k..",
-				"..k44321k8765k..",
-				"..k44321k8765k..",
-				"..k44321k8765k..",
-				".kgk4321k765kgk.",
-				".kGhGgGgGgGhGgk.",
-				"..kkkkkkkkkkkk.."};
-		BufferedImage still = grid(p, rows);
-		// One step lighter, crystal colours only (rock and outline stay).
-		Map<Integer, Integer> lighter = new HashMap<>();
-		String[] up = {"1>2", "2>3", "3>4", "4>w", "5>6", "6>7", "7>8", "8>w"};
-		for (String s : up) {
-			lighter.put(p.get(s.charAt(0)), p.get(s.charAt(2)));
-		}
-		List<BufferedImage> frames = new ArrayList<>();
-		frames.add(still);
-		for (int band = 0; band <= 30; band += 2) {
-			BufferedImage f = copy(still);
-			for (int y = 0; y < 16; y++) {
-				for (int x = 0; x < 16; x++) {
-					int d = x + (15 - y) - band;
-					if (d == 0 || d == 1) {
-						Integer to = lighter.get(f.getRGB(x, y));
-						if (to != null) {
-							f.setRGB(x, y, to);
-						}
-					}
-				}
-			}
-			frames.add(f);
-		}
-		int[][] order = new int[frames.size()][];
-		order[0] = new int[] {0, 40};
-		for (int i = 1; i < frames.size(); i++) {
-			order[i] = new int[] {i, 1};
-		}
-		animated(frames, "item/duplex_crystal", order);
-	}
 
 	// ---- Hallucinogenic Condensation ----
 

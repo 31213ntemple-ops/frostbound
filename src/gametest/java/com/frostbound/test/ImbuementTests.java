@@ -378,89 +378,44 @@ public class ImbuementTests implements FabricGameTest {
 	}
 
 	@GameTest(templateName = EMPTY_STRUCTURE)
-	public void weaponsCanBeImbued(TestContext ctx) {
-		FrostboundConfig.FrostTierOptions c = FrostboundConfig.get().frostTiers;
+	public void frostTiersAreArmourOnly(TestContext ctx) {
 		for (Item item : List.of(Items.IRON_SWORD, Items.DIAMOND_AXE, CopperGear.COPPER_SWORD, Items.MACE, Items.TRIDENT)) {
-			check(FrostTiers.canImbue(new ItemStack(item)), item + " should be imbuable");
+			check(FrostTiers.canImbue(new ItemStack(item)), item + " should still go in the centre (for add-ons)");
+			for (FrostTiers.Step step : FrostTiers.STEPS) {
+				ItemStack weapon = new ItemStack(item);
+				FrostTiers.setTier(weapon, step.from());
+				check(FrostTiers.upgrade(weapon, ring(step.ring(), step.count())).isEmpty(), item + " shouldn't become " + step.to());
+			}
 		}
 		for (Item item : List.of(Items.IRON_PICKAXE, Items.BOW, Items.SHIELD, Items.STICK)) {
 			check(!FrostTiers.canImbue(new ItemStack(item)), item + " shouldn't be imbuable");
 		}
-		ItemStack sword = FrostTiers.upgrade(new ItemStack(Items.IRON_SWORD), ring(Items.ICE, 1));
-		check(FrostTiers.tier(sword) == FrostTier.COLD, "iron sword + 8 ice should be Cold");
 
-		// Attack damage: +cold, then +frozen on top; durability like armour.
-		int base = new ItemStack(Items.IRON_SWORD).getMaxDamage();
-		double[] damage = new double[4];
+		// A weapon frosted before tiers were armour-only keeps nothing from it: no damage, durability, passive or title.
+		ItemStack plain = new ItemStack(Items.IRON_SWORD);
+		double damage = sum(plain, EquipmentSlot.MAINHAND, EntityAttributes.GENERIC_ATTACK_DAMAGE);
 		for (FrostTier tier : FrostTier.values()) {
-			ItemStack stack = new ItemStack(Items.IRON_SWORD);
-			FrostTiers.setTier(stack, tier);
-			damage[tier.level()] = sum(stack, EquipmentSlot.MAINHAND, EntityAttributes.GENERIC_ATTACK_DAMAGE);
-			check(stack.getMaxDamage() == Math.round(base * FrostTiers.durabilityMultiplier(tier)), tier + " sword durability, is " + stack.getMaxDamage());
-			close(sum(stack, EquipmentSlot.MAINHAND, EntityAttributes.GENERIC_ARMOR), 0.0, tier + " sword gets no armour");
+			ItemStack old = new ItemStack(Items.IRON_SWORD);
+			old.set(FrostTiers.TIER, tier.level());
+			check(FrostTiers.tier(old) == FrostTier.NONE, tier + " sword should read as no tier");
+			close(sum(old, EquipmentSlot.MAINHAND, EntityAttributes.GENERIC_ATTACK_DAMAGE), damage, tier + " sword damage");
+			check(old.getMaxDamage() == plain.getMaxDamage(), tier + " sword durability, is " + old.getMaxDamage());
+			check(Passives.of(old).isEmpty(), tier + " sword has no passive");
+			check(FrostTiers.durabilityBonus(old) == 0, tier + " sword has no durability bonus");
 		}
-		close(damage[0], 5.0, "plain iron sword");
-		close(damage[1], 5.0 + c.coldAttackDamage, "Cold iron sword");
-		close(damage[2], damage[1], "Icy adds no damage");
-		close(damage[3], 5.0 + c.coldAttackDamage + c.frozenAttackDamage, "Frozen iron sword");
-
-		// Held, the player's attack damage picks it up; in the off hand it doesn't.
 		PlayerEntity player = ctx.createMockPlayer(GameMode.SURVIVAL);
 		ItemStack frozen = new ItemStack(Items.IRON_SWORD);
-		FrostTiers.setTier(frozen, FrostTier.FROZEN);
+		frozen.set(FrostTiers.TIER, FrostTier.FROZEN.level());
 		player.setStackInHand(Hand.MAIN_HAND, frozen);
 		player.tick();
-		close(player.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE), 1.0 + damage[3], "a player holding a Frozen iron sword");
-
-		// Frostbite: from Icy, the stronger number when Frozen.
-		FrostboundConfig.Tiered o = FrostboundConfig.get().frostBonuses.frostbite;
-		check(Passives.of(sword).isEmpty(), "a Cold sword has no passive yet");
-		ItemStack icy = sword.copy();
-		FrostTiers.setTier(icy, FrostTier.ICY);
-		check(Passives.of(icy).equals(List.of(FrostBonuses.FROSTBITE.passive)), "an Icy sword has Frostbite");
-		Passive frostbite = FrostBonuses.FROSTBITE.passive;
-		check(frostbite.title().getString().equals("Frostbite") && frostbite.color() == Formatting.AQUA, "Frostbite in aqua");
-		String text = "Melee hits chill the target, slowing it for " + Passive.number(o.icy) + " seconds.";
-		check(frostbite.description(icy).getString().equals(text), "Icy text should be \"" + text + "\", got \"" + frostbite.description(icy).getString() + "\"");
-		check(frostbite.description(frozen).getString().contains(Passive.number(o.frozen) + " seconds"), "Frozen shows the stronger number");
-		ItemStack copper = new ItemStack(CopperGear.COPPER_SWORD);
-		FrostTiers.setTier(copper, FrostTier.ICY);
-		check(Passives.of(copper).equals(List.of(Conductivity.PASSIVE, FrostBonuses.FROSTBITE.passive)), "an Icy copper sword has Conductivity, then Frostbite");
-		ItemStack boots = new ItemStack(Items.IRON_BOOTS);
-		FrostTiers.setTier(boots, FrostTier.FROZEN);
-		check(!Passives.of(boots).contains(FrostBonuses.FROSTBITE.passive), "armour doesn't get Frostbite");
-		ctx.complete();
-	}
-
-	@GameTest(templateName = EMPTY_STRUCTURE)
-	public void frostbiteSlowsWhatYouHit(TestContext ctx) {
-		FrostboundConfig.Tiered o = FrostboundConfig.get().frostBonuses.frostbite;
-		PlayerEntity player = ctx.createMockPlayer(GameMode.SURVIVAL);
-		ItemStack icy = new ItemStack(Items.IRON_SWORD);
-		FrostTiers.setTier(icy, FrostTier.ICY);
-		player.setStackInHand(Hand.MAIN_HAND, icy);
+		close(player.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE), 1.0 + damage, "a player holding an old Frozen sword");
 		PigEntity pig = ctx.spawnEntity(EntityType.PIG, 1, 2, 1);
 		pig.damage(ctx.getWorld().getDamageSources().playerAttack(player), 1.0f);
-		StatusEffectInstance slow = pig.getStatusEffect(StatusEffects.SLOWNESS);
-		check(slow != null && slow.getDuration() == Math.round(o.icy * 20), "an Icy sword should slow for " + o.icy + " s, got " + slow);
+		check(!pig.hasStatusEffect(StatusEffects.SLOWNESS), "and its hits don't slow");
 
-		ItemStack frozen = icy.copy();
-		FrostTiers.setTier(frozen, FrostTier.FROZEN);
-		player.setStackInHand(Hand.MAIN_HAND, frozen);
-		PigEntity second = ctx.spawnEntity(EntityType.PIG, 3, 2, 1);
-		second.damage(ctx.getWorld().getDamageSources().playerAttack(player), 1.0f);
-		slow = second.getStatusEffect(StatusEffects.SLOWNESS);
-		check(slow != null && slow.getDuration() == Math.round(o.frozen * 20), "a Frozen sword should slow for " + o.frozen + " s, got " + slow);
-
-		player.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
-		PigEntity plain = ctx.spawnEntity(EntityType.PIG, 5, 2, 1);
-		plain.damage(ctx.getWorld().getDamageSources().playerAttack(player), 1.0f);
-		check(!plain.hasStatusEffect(StatusEffects.SLOWNESS), "a plain sword doesn't slow");
-
-		player.setStackInHand(Hand.MAIN_HAND, frozen);
-		PigEntity shot = ctx.spawnEntity(EntityType.PIG, 5, 2, 3);
-		shot.damage(ctx.getWorld().getDamageSources().arrow(EntityType.ARROW.create(ctx.getWorld()), player), 1.0f);
-		check(!shot.hasStatusEffect(StatusEffects.SLOWNESS), "Frostbite is melee only");
+		// Armour still takes every step.
+		ItemStack boots = FrostTiers.upgrade(new ItemStack(Items.IRON_BOOTS), ring(Items.ICE, 1));
+		check(FrostTiers.tier(boots) == FrostTier.COLD, "iron boots + 8 ice should be Cold");
 		ctx.complete();
 	}
 
@@ -490,10 +445,9 @@ public class ImbuementTests implements FabricGameTest {
 		check(strings(cold.getTooltip(context, player, TooltipType.BASIC)).contains("+1 Armor (+" + fmt(c.coldArmor) + ")"), "Cold leather cap");
 
 		ItemStack sword = new ItemStack(Items.IRON_SWORD);
-		FrostTiers.setTier(sword, FrostTier.COLD);
+		sword.set(FrostTiers.TIER, FrostTier.COLD.level());
 		List<String> swordLines = strings(sword.getTooltip(context, player, TooltipType.BASIC));
-		String attack = " 6 Attack Damage (+" + fmt(c.coldAttackDamage) + ")";
-		check(swordLines.contains(attack) && swordLines.contains(" 1.6 Attack Speed"), "Cold iron sword should show \"" + attack + "\": " + swordLines);
+		check(swordLines.contains(" 6 Attack Damage") && swordLines.stream().noneMatch(l -> l.contains("(+")), "a sword gets no frost bonus: " + swordLines);
 
 		// Durability: added with its (+x) when vanilla doesn't show it, appended to vanilla's line when it does.
 		int extra = FrostTiers.durabilityBonus(plate);

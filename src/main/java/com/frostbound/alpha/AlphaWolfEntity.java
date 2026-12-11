@@ -2020,6 +2020,10 @@ public class AlphaWolfEntity extends PackWolfEntity {
 			this.bossBar.clearPlayers();
 			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.ENTITY_WOLF_WHINE, SoundCategory.HOSTILE, 3.0f, 0.6f);
 			this.breakUp(false);
+			// Its den is cleared: Bone Compasses bound to it crumble and new ones look elsewhere.
+			if (this.getDen() != null && this.getWorld() instanceof net.minecraft.server.world.ServerWorld world) {
+				com.frostbound.alpha.den.ClearedDens.get(world).clear(this.getDen());
+			}
 		}
 	}
 

@@ -1,0 +1,10 @@
+{
+	"variants": {
+		"active=false": {
+			"model": "frostbound:block/glyph_line"
+		},
+		"active=true": {
+			"model": "frostbound:block/glyph_line_active"
+		}
+	}
+}

@@ -14,7 +14,7 @@ import net.minecraft.world.gen.structure.StructureType;
  * plains where a pack sleeps around its Alpha until something attacks one of them.
  *
  * Code registers the structure type and piece; the rest is data: worldgen/structure/wolf_den.json,
- * worldgen/structure_set/wolf_dens.json (how rare), the biome tag
+ * worldgen/structure_set/wolf_dens.json (where, in rings round spawn: {@link DenRingsPlacement}), the biome tag
  * {@code frostbound:has_structure/wolf_den} (where), and loot_table/chests/wolf_den.json.
  */
 public final class WolfDens {
@@ -28,5 +28,6 @@ public final class WolfDens {
 
 	public static void init() {
 		// Static fields register everything.
+		DenRingsPlacement.init();
 	}
 }

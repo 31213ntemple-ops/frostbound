@@ -1,0 +1,27 @@
+{
+	"meta": {"format_version": "4.10", "model_format": "modded_entity", "box_uv": true},
+	"name": "ward_shield",
+	"modded_entity_version": "1.17_yarn",
+	"modded_entity_flip_y": true,
+	"resolution": {"width": 64, "height": 64},
+	"elements": [
+		{"name": "slab", "type": "cube", "uuid": "aeed354f-ff9f-3c4f-ba5a-f384258bec46", "box_uv": true, "from": [-4, 0, -0.5], "to": [4, 12, 0.5], "uv_offset": [0, 0], "origin": [0, 6, 0], "rotation": [0, 0, 0], "mirror_uv": false, "inflate": 0, "faces": {}},
+		{"name": "cap", "type": "cube", "uuid": "199cc31b-fa92-3970-a7b1-0f53f5ec5576", "box_uv": true, "from": [-3, 12, -1], "to": [3, 13, 1], "uv_offset": [26, 0], "origin": [0, 6, 0], "rotation": [0, 0, 0], "mirror_uv": false, "inflate": 0, "faces": {}},
+		{"name": "foot", "type": "cube", "uuid": "9c978f55-5c09-3c3e-83a7-9b5107d9f340", "box_uv": true, "from": [-3, -1, -1], "to": [3, 0, 1], "uv_offset": [42, 0], "origin": [0, 6, 0], "rotation": [0, 0, 0], "mirror_uv": false, "inflate": 0, "faces": {}},
+		{"name": "left", "type": "cube", "uuid": "b36ed316-417c-39ea-b2b3-3e9a90bf9798", "box_uv": true, "from": [-5.2, 1, -0.5], "to": [-4.2, 11, 0.5], "uv_offset": [18, 0], "origin": [0, 6, 0], "rotation": [0, 0, 0], "mirror_uv": false, "inflate": 0, "faces": {}},
+		{"name": "right", "type": "cube", "uuid": "c713730c-142c-33d7-a8a3-60ae0349750c", "box_uv": true, "from": [4.2, 1, -0.5], "to": [5.2, 11, 0.5], "uv_offset": [22, 0], "origin": [0, 6, 0], "rotation": [0, 0, 0], "mirror_uv": false, "inflate": 0, "faces": {}}
+	],
+	"outliner": [
+		{"name": "tablet", "uuid": "2e94a0c1-1f85-3921-bae3-d9d54e05f957", "origin": [0, 6, 0], "rotation": [0, 0, 0], "export": true, "children": [
+			"aeed354f-ff9f-3c4f-ba5a-f384258bec46",
+			"199cc31b-fa92-3970-a7b1-0f53f5ec5576",
+			"9c978f55-5c09-3c3e-83a7-9b5107d9f340",
+			{"name": "frame", "uuid": "2e455eda-cf59-3f94-a1ce-8b832c0e9dda", "origin": [0, 6, 0], "rotation": [0, 0, 0], "export": true, "children": [
+				"b36ed316-417c-39ea-b2b3-3e9a90bf9798",
+				"c713730c-142c-33d7-a8a3-60ae0349750c"
+			]}
+		]}
+	],
+	"textures": [{"name": "ward_shield.png", "id": "0", "uuid": "a3f64874-6011-36f4-8d04-a126a2453b8f", "folder": "", "namespace": "", "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA/klEQVR4Xu3WMaoCQRCEYW/qScwMNTTTzESMzDyGR/Amqy20NLUzs70gOMr/QQWuvdNb+sC3WDydj/uhlc161YydYa6X03DYbauvjZ49tSPe+4n7R/QgjZXQa5rMzNQ+ffBaAb1v7v0jfoB9U6XEJfpeaabXaO83H/Ayy/vtlVK5zEwturcb/oBeShNL6HulmVp0bzdiOf12tVxmphbd2w0v1kp2phXd241sOb2m0cIa3dsNf0ArEf+847U5M7Xo3m7EcqXoB1DKX3wApZ84vz5nphbd2w0tF0tZ7L+pzIye+zMy5TIzei4AAAAAAAAAAAAAAAAAAAAAAACAr3gAWnl2iYfCoI4AAAAASUVORK5CYII=", "width": 64, "height": 64, "uv_width": 64, "uv_height": 64}],
+	"animations": []
+}

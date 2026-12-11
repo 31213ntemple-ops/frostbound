@@ -65,6 +65,25 @@ public abstract class BlockbenchEntityModel<T extends Entity> extends SinglePart
 		updateAnimation(state, animation(name), age);
 	}
 
+	/** Whether the model has an animation called {@code name}. */
+	public boolean has(String name) {
+		return BlockbenchModels.animations(model).containsKey(name);
+	}
+
+	/**
+	 * Plays {@code name} at {@code seconds} into it (wrapped if it loops), {@code weight} strong (1 as authored), added
+	 * on top of the pose so far. For moves timed by the entity's own counters rather than an {@link AnimationState}.
+	 */
+	protected void playAt(String name, float seconds, float weight) {
+		Animation animation = animation(name);
+		float t = animation.looping() && animation.lengthInSeconds() > 0 ? seconds % animation.lengthInSeconds() : seconds;
+		if (weight > 0.001f) {
+			net.minecraft.client.render.entity.animation.AnimationHelper.animate(this, animation, (long) (t * 1000), weight, ANIMATION_VEC);
+		}
+	}
+
+	private static final org.joml.Vector3f ANIMATION_VEC = new org.joml.Vector3f();
+
 	/** Runs a looping animation in step with the entity's legs, like vanilla's walking animations. */
 	protected void walk(String name, float limbAngle, float limbDistance) {
 		animateMovement(animation(name), limbAngle, limbDistance, 2.0f, 2.5f);
@@ -72,7 +91,13 @@ public abstract class BlockbenchEntityModel<T extends Entity> extends SinglePart
 
 	@Override
 	public final void setAngles(T entity, float limbAngle, float limbDistance, float animationProgress, float headYaw, float headPitch) {
-		root.traverse().forEach(ModelPart::resetTransform);
+		// resetTransform leaves the scale alone: an animation that scaled a part last frame would keep it.
+		root.traverse().forEach(p -> {
+			p.resetTransform();
+			p.xScale = 1;
+			p.yScale = 1;
+			p.zScale = 1;
+		});
 		pose(entity, limbAngle, limbDistance, animationProgress, headYaw, headPitch);
 	}
 

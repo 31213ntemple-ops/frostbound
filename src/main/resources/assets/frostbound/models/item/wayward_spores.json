@@ -1,0 +1,13 @@
+{
+	"parent": "minecraft:item/generated",
+	"textures": {
+		"layer0": "frostbound:item/wayward_spores_0"
+	},
+	"overrides": [
+		{"predicate": {"frostbound:growth": 0.1}, "model": "frostbound:item/wayward_spores_1"},
+		{"predicate": {"frostbound:growth": 0.3}, "model": "frostbound:item/wayward_spores_2"},
+		{"predicate": {"frostbound:growth": 0.5}, "model": "frostbound:item/wayward_spores_3"},
+		{"predicate": {"frostbound:growth": 0.7}, "model": "frostbound:item/wayward_spores_4"},
+		{"predicate": {"frostbound:growth": 0.9}, "model": "frostbound:item/wayward_spores_5"}
+	]
+}

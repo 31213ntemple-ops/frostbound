@@ -1,0 +1,23 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		"NPN",
+		"L L"
+	],
+	"key": {
+		"P": {
+			"item": "frostbound:commander_pauldron"
+		},
+		"N": {
+			"item": "minecraft:iron_nugget"
+		},
+		"L": {
+			"item": "minecraft:leather"
+		}
+	},
+	"result": {
+		"id": "frostbound:spiked_gloves",
+		"count": 1
+	}
+}

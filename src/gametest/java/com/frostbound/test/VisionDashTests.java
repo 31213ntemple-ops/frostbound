@@ -112,7 +112,7 @@ public class VisionDashTests implements FabricGameTest {
 		AdvancementEntry root = loader.get(Frostbound.id("frostbound/root"));
 		check(root != null && root.value().display().isPresent() && root.value().parent().isEmpty(), "the Frostbound tab has a root");
 		check(root.value().display().get().getBackground().isPresent(), "with a background");
-		String[] line = {"enter", "mushroom_sample", "nether_ruin", "luminescence", "fireglade", "savanna_bow", "shatter", "mushroom_tools",
+		String[] line = {"wayward_spores", "enter", "mushroom_sample", "nether_ruin", "luminescence", "fireglade", "savanna_bow", "shatter", "mushroom_tools",
 				"fungi_milestone", "vision_dash", "wither_mage", "warband", "fungal_harvest", "nether_blade", "alchemy_station", "distill", "blend", "blend_five"};
 		for (String name : line) {
 			AdvancementEntry entry = loader.get(Frostbound.id("frostbound/dry_caves/" + name));

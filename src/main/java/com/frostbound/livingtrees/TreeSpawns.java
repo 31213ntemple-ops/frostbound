@@ -59,7 +59,8 @@ import java.util.UUID;
 /**
  * What lives in a living tree's wood. Mining a block of its flesh ({@link LivingWoodBlock#GROWN grown} living wood,
  * survival only) has a {@code livingTrees.woodSpawnChance} (7.5%) chance to wake a mob, picked by weight from
- * {@code woodSpawnPool} (zombies, skeletons and spiders for now; the tree's own mobs and proficiency levels come later).
+ * the miner's proficiency pool ({@code altar.Rites#pool}: what their levels at the Altar of the Ancients unlock, the lower
+ * levels more common, Lure rites on top) plus any extras in {@code woodSpawnPool}.
  *
  * The mob never appears inside the tree. It {@link Emergence emerges}: it stirs in the hole you mined (the tell),
  * then flies out of the tree on a long arc, growing as it goes, its outline glowing through the bark, to a roomy spot
@@ -174,7 +175,7 @@ public final class TreeSpawns {
 	 * out of the tree. Null if the pool has nothing that can.
 	 */
 	public static @Nullable MobEntity wake(ServerWorld world, BlockPos from, ServerPlayerEntity player) {
-		EntityType<?> type = pick(world.random);
+		EntityType<?> type = com.frostbound.altar.Rites.pick(world.random, player);
 		Entity entity = type == null ? null : type.create(world);
 		if (!(entity instanceof MobEntity mob)) {
 			if (entity != null) {
@@ -197,35 +198,9 @@ public final class TreeSpawns {
 		world.spawnEntity(mob);
 		MINERS.put(player.getUuid(), player);
 		player.addStatusEffect(unrest());
+		com.frostbound.advancement.FrostboundEvents.trigger(player, com.frostbound.advancement.FrostboundEvents.AWAKEN);
 		player.sendMessage(Text.translatable("frostbound.living_tree.stirred").formatted(Formatting.DARK_AQUA), true);
 		return mob;
-	}
-
-	/** A type from {@code woodSpawnPool}, by weight; unknown ids and anything that isn't a mob are skipped. */
-	static @Nullable EntityType<?> pick(Random random) {
-		List<EntityType<?>> types = new ArrayList<>();
-		List<Integer> weights = new ArrayList<>();
-		int total = 0;
-		for (Map.Entry<String, Integer> entry : options().woodSpawnPool.entrySet()) {
-			Identifier id = Identifier.tryParse(entry.getKey());
-			if (id == null || entry.getValue() == null || entry.getValue() <= 0 || !Registries.ENTITY_TYPE.containsId(id)) {
-				continue;
-			}
-			types.add(Registries.ENTITY_TYPE.get(id));
-			weights.add(entry.getValue());
-			total += entry.getValue();
-		}
-		if (total <= 0) {
-			return null;
-		}
-		int roll = random.nextInt(total);
-		for (int i = 0; i < types.size(); i++) {
-			roll -= weights.get(i);
-			if (roll < 0) {
-				return types.get(i);
-			}
-		}
-		return types.get(types.size() - 1);
 	}
 
 	/**

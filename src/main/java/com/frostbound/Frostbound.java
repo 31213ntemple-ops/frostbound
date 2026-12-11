@@ -77,7 +77,9 @@ public class Frostbound implements ModInitializer {
 		LivingTrees.init();
 		com.frostbound.altar.AncientAltar.init();
 		DryCaves.init();
+		com.frostbound.wetcaves.WetCaves.init();
 		CaveGear.init();
+		com.frostbound.locators.Locators.init();
 		VisionDash.init();
 		Alchemy.init();
 		Materials.init();

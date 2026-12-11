@@ -41,12 +41,17 @@ public final class Proficiency {
 				Requirement::new);
 	}
 
-	/** Server → client: the player's level and what the next one takes (empty at the top). */
-	public record SyncPayload(int level, List<Requirement> next) implements CustomPayload {
+	/**
+	 * Server → client: the player's level, the highest there is, what the next one takes (empty at the top), and what
+	 * the trees wake at each level ({@link #awakens}), all from the server's config so the altar's screen agrees with it.
+	 */
+	public record SyncPayload(int level, int max, List<Requirement> next, List<List<Identifier>> awakens) implements CustomPayload {
 		public static final CustomPayload.Id<SyncPayload> ID = new CustomPayload.Id<>(Frostbound.id("proficiency"));
 		public static final PacketCodec<RegistryByteBuf, SyncPayload> CODEC = PacketCodec.tuple(
 				PacketCodecs.VAR_INT, SyncPayload::level,
+				PacketCodecs.VAR_INT, SyncPayload::max,
 				Requirement.CODEC.collect(PacketCodecs.toList()), SyncPayload::next,
+				Identifier.PACKET_CODEC.collect(PacketCodecs.toList()).collect(PacketCodecs.toList()), SyncPayload::awakens,
 				SyncPayload::new);
 
 		@Override
@@ -83,15 +88,36 @@ public final class Proficiency {
 		return out;
 	}
 
+	/** What the trees can wake from {@code level} on that they couldn't before (entity ids; level 0 is the start). */
+	public static List<Identifier> awakens(int level) {
+		List<List<String>> awakens = FrostboundConfig.get().altar.awakens;
+		List<Identifier> out = new ArrayList<>();
+		if (awakens == null || level < 0 || level >= awakens.size() || awakens.get(level) == null) {
+			return out;
+		}
+		for (String id : awakens.get(level)) {
+			Identifier parsed = id == null ? null : Identifier.tryParse(id);
+			if (parsed != null) {
+				out.add(parsed);
+			}
+		}
+		return out;
+	}
+
 	public static void set(ServerPlayerEntity player, int level) {
 		player.setAttached(LEVEL, Math.max(0, Math.min(maxLevel(), level)));
 		sync(player);
+		Rites.sync(player);
 	}
 
 	public static void sync(ServerPlayerEntity player) {
 		if (ServerPlayNetworking.canSend(player, SyncPayload.ID)) {
 			int level = level(player);
-			ServerPlayNetworking.send(player, new SyncPayload(level, requirements(level)));
+			List<List<Identifier>> awakens = new ArrayList<>();
+			for (int l = 0; l <= maxLevel(); l++) {
+				awakens.add(awakens(l));
+			}
+			ServerPlayNetworking.send(player, new SyncPayload(level, maxLevel(), requirements(level), awakens));
 		}
 	}
 }

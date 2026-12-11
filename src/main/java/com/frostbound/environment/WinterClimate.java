@@ -80,7 +80,8 @@ public final class WinterClimate {
 
 	/** Cave biomes are left alone: Tough As Nails ignores biomes underground, so caves stay a refuge (Dry Forested Caves are even hot). */
 	public static final Set<RegistryKey<Biome>> UNCHANGED = Set.of(
-			BiomeKeys.DRIPSTONE_CAVES, BiomeKeys.LUSH_CAVES, BiomeKeys.DEEP_DARK, DryCavesBiome.KEY);
+			BiomeKeys.DRIPSTONE_CAVES, BiomeKeys.LUSH_CAVES, BiomeKeys.DEEP_DARK, DryCavesBiome.KEY,
+			com.frostbound.wetcaves.gen.WetCavesBiome.KEY);
 
 	public static final Map<RegistryKey<Biome>, WinterProfile> TABLE = new LinkedHashMap<>();
 

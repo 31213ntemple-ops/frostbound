@@ -76,14 +76,38 @@ public final class AltarOfferings {
 
 	static void init() {
 		PayloadTypeRegistry.playS2C().register(Proficiency.SyncPayload.ID, Proficiency.SyncPayload.CODEC);
+		Rites.init();
 		PayloadTypeRegistry.playC2S().register(UsePayload.ID, UsePayload.CODEC);
 		PayloadTypeRegistry.playC2S().register(OfferPayload.ID, OfferPayload.CODEC);
-		ServerPlayNetworking.registerGlobalReceiver(UsePayload.ID, (payload, context) -> use(context.player(), payload.pos(), payload.aimed().orElse(null)));
+		ServerPlayNetworking.registerGlobalReceiver(UsePayload.ID, (payload, context) -> onUsePayload(context.player(), payload));
 		ServerPlayNetworking.registerGlobalReceiver(OfferPayload.ID, (payload, context) -> offer(context.player(), payload.pos()));
-		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Proficiency.sync(handler.getPlayer()));
-		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> Proficiency.sync(newPlayer));
+		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+			Proficiency.sync(handler.getPlayer());
+			Rites.sync(handler.getPlayer());
+		});
+		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+			Proficiency.sync(newPlayer);
+			Rites.sync(newPlayer);
+		});
 		// The tiers may have changed with the config.
-		ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> server.getPlayerManager().getPlayerList().forEach(Proficiency::sync));
+		ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> server.getPlayerManager().getPlayerList().forEach(p -> {
+			Proficiency.sync(p);
+			Rites.sync(p);
+		}));
+	}
+
+	/** When each player last sneak-used an altar (server ticks), for the cooldown. */
+	private static final Map<java.util.UUID, Integer> LAST_USE = new java.util.HashMap<>();
+
+	/** A sneak-use from the client, unless it comes within {@code altar.useCooldownTicks} of the last. */
+	public static void onUsePayload(ServerPlayerEntity player, UsePayload payload) {
+		int now = player.getServer().getTicks();
+		Integer last = LAST_USE.get(player.getUuid());
+		if (last != null && now - last >= 0 && now - last < FrostboundConfig.get().altar.useCooldownTicks) {
+			return;
+		}
+		LAST_USE.put(player.getUuid(), now);
+		use(player, payload.pos(), payload.aimed().orElse(null));
 	}
 
 	/** The altar at {@code pos} if {@code player} can reach it, else null. */
@@ -96,9 +120,11 @@ public final class AltarOfferings {
 	}
 
 	/**
-	 * A sneak-use of the altar at {@code pos}: lays down what's in {@code player}'s main hand if the next level takes it
-	 * (as much as it still wants; the rest stays in hand); otherwise, aiming at the icon of {@code aimed}, takes back
-	 * all of it they laid there.
+	 * A sneak-use of the altar at {@code pos}: if the next level takes what's in {@code player}'s main hand, lays it down,
+	 * and the same item from the rest of their inventory, up to as much as it still wants (so a 256-log offering goes in
+	 * at once, not a stack a click; the rest stays with them); otherwise, aiming at the icon of {@code aimed}, takes back
+	 * all of it they laid there. One press, one use: the client sends nothing while use is held, and the server ignores
+	 * uses closer together than {@code altar.useCooldownTicks} ({@link #onUsePayload}).
 	 */
 	public static Use use(ServerPlayerEntity player, BlockPos pos, @Nullable Item aimed) {
 		AncientAltarBlockEntity altar = reach(player, pos);
@@ -117,11 +143,8 @@ public final class AltarOfferings {
 					return Use.ENOUGH;
 				}
 				if (still > 0) {
-					int take = Math.min(still, hand.getCount());
+					int take = player.isCreative() ? Math.min(still, hand.getCount()) : takeFromInventory(player, req.item(), still);
 					altar.add(player.getUuid(), req.item(), take);
-					if (!player.isCreative()) {
-						hand.decrement(take);
-					}
 					int index = wanted.indexOf(req);
 					Vec3d icon = AltarIcons.position(pos, facing(world, pos), index, wanted.size());
 					world.playSound(null, icon.x, icon.y, icon.z, SoundEvents.BLOCK_DECORATED_POT_INSERT, SoundCategory.BLOCKS, 1.0f, 0.8f);
@@ -158,6 +181,11 @@ public final class AltarOfferings {
 		altar.consume(player.getUuid());
 		laid.forEach((item, count) -> give(player, item, count));
 		Proficiency.set(player, level + 1);
+		com.frostbound.advancement.FrostboundEvents.trigger(player, com.frostbound.advancement.FrostboundEvents.PROFICIENCY);
+		int residue = Rites.residueFor(level + 1);
+		if (residue > 0) {
+			give(player, com.frostbound.wetcaves.WetCaves.RITUAL_RESIDUE, residue);
+		}
 
 		ServerWorld world = (ServerWorld) player.getWorld();
 		Vec3d top = new Vec3d(pos.getX() + 0.5, pos.getY() + AltarIcons.TOP + 0.2, pos.getZ() + 0.5);
@@ -180,6 +208,33 @@ public final class AltarOfferings {
 	static Direction facing(ServerWorld world, BlockPos pos) {
 		BlockState state = world.getBlockState(pos);
 		return state.contains(AncientAltarBlock.FACING) ? state.get(AncientAltarBlock.FACING) : Direction.NORTH;
+	}
+
+	/** Takes up to {@code max} of {@code item} from {@code player}'s inventory, the main hand first; how many it took. */
+	static int takeFromInventory(ServerPlayerEntity player, Item item, int max) {
+		var inventory = player.getInventory();
+		int taken = 0;
+		java.util.List<Integer> slots = new java.util.ArrayList<>();
+		slots.add(inventory.selectedSlot);
+		for (int i = 0; i < inventory.size(); i++) {
+			if (i != inventory.selectedSlot) {
+				slots.add(i);
+			}
+		}
+		for (int slot : slots) {
+			ItemStack stack = inventory.getStack(slot);
+			if (taken >= max) {
+				break;
+			}
+			// Plain stacks only: a renamed or otherwise changed one is left alone unless it's the one in hand.
+			if (stack.isOf(item) && (slot == inventory.selectedSlot || stack.getComponentChanges().isEmpty())) {
+				int n = Math.min(max - taken, stack.getCount());
+				stack.decrement(n);
+				taken += n;
+			}
+		}
+		inventory.markDirty();
+		return taken;
 	}
 
 	/** {@code count} of {@code item} into {@code player}'s inventory, in full stacks, dropping what doesn't fit. */

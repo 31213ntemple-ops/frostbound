@@ -28,10 +28,22 @@ import java.util.function.Consumer;
 abstract class VanillaBiomeParametersMixin {
 	@Inject(method = "writeCaveBiomes", at = @At("TAIL"))
 	private void frostbound$dryForestedCaves(Consumer<Pair<MultiNoiseUtil.NoiseHypercube, RegistryKey<Biome>>> parameters, CallbackInfo ci) {
+		MultiNoiseUtil.ParameterRange any = MultiNoiseUtil.ParameterRange.of(-1.0f, 1.0f);
+		if (com.frostbound.wetcaves.gen.WetCavesBiome.generates()) {
+			// Wet Forested Caves: the same deep, inland band under damp climate, short of Lush Caves (humidity 0.7 up) and
+			// clear of the Dry Caves (humidity -0.15 down). Where the cave actually opens is up to WetCavernShape.
+			parameters.accept(Pair.of(MultiNoiseUtil.createNoiseHypercube(
+					any,                                              // temperature: any
+					MultiNoiseUtil.ParameterRange.of(0.1f, 0.6999f),  // humidity: damp, short of Lush Caves
+					MultiNoiseUtil.ParameterRange.of(0.3f, 0.7999f),  // continentalness: as the Dry Caves
+					MultiNoiseUtil.ParameterRange.of(-0.3749f, 1.0f), // erosion: as the Dry Caves
+					MultiNoiseUtil.ParameterRange.of(0.45f, 1.5f),    // depth: as the Dry Caves
+					any,
+					0.0f), com.frostbound.wetcaves.gen.WetCavesBiome.KEY));
+		}
 		if (!DryCavesBiome.generates()) {
 			return;
 		}
-		MultiNoiseUtil.ParameterRange any = MultiNoiseUtil.ParameterRange.of(-1.0f, 1.0f);
 		parameters.accept(Pair.of(MultiNoiseUtil.createNoiseHypercube(
 				MultiNoiseUtil.ParameterRange.of(0.35f, 1.0f),    // temperature: hot
 				MultiNoiseUtil.ParameterRange.of(-1.0f, -0.15f),  // humidity: dry

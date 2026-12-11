@@ -29,14 +29,14 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 /**
- * Cold, Icy and Frozen armour and weapons. The tier is stored on the stack ({@link #TIER}, {@code frostbound:frost_tier});
+ * Cold, Icy and Frozen armour (armour only: weapons go in the table's centre for add-ons, never a frost tier). The tier is stored on the stack ({@link #TIER}, {@code frostbound:frost_tier});
  * its stat boosts are worked out from the config whenever the game asks for them (mixin.imbuement.ItemStackMixin),
  * not written into the stack, so they follow config changes and survive smithing a diamond piece into netherite.
  *
  * <ul>
- *   <li>Cold (ringed by 8 ice): +0.5 armour or attack damage, +25% durability.</li>
+ *   <li>Cold (ringed by 8 ice): +0.5 armour, +25% durability.</li>
  *   <li>Icy (Cold ringed by 8 × 4 packed ice): +15% more durability and its bonus ({@link FrostBonuses}).</li>
- *   <li>Frozen (Icy ringed by 8 blue ice): +0.5 armour and toughness or attack damage, and the stronger bonus.</li>
+ *   <li>Frozen (Icy ringed by 8 blue ice): +0.5 armour and toughness, and the stronger bonus.</li>
  * </ul>
  *
  * In the tooltip the bonuses aren't merged
@@ -52,7 +52,7 @@ public final class FrostTiers {
 	 */
 	public record Step(FrostTier from, FrostTier to, Item ring, int count) {}
 
-	/** Weapons the table takes besides armour (swords, axes, the mace and the trident). */
+	/** Weapons the table takes besides armour (swords, axes, the mace and the trident), for add-ons only. */
 	public static final TagKey<Item> IMBUABLE_WEAPONS = TagKey.of(RegistryKeys.ITEM, Frostbound.id("imbuable_weapons"));
 
 	public static final String STAR = "\u2605";
@@ -64,8 +64,9 @@ public final class FrostTiers {
 
 	private FrostTiers() {}
 
+	/** The stack's tier; always none for anything but armour (a weapon imbued before tiers were armour-only keeps nothing). */
 	public static FrostTier tier(ItemStack stack) {
-		return FrostTier.of(stack.getOrDefault(TIER, 0));
+		return isArmor(stack) ? FrostTier.of(stack.getOrDefault(TIER, 0)) : FrostTier.NONE;
 	}
 
 	public static void setTier(ItemStack stack, FrostTier tier) {
@@ -76,7 +77,7 @@ public final class FrostTiers {
 		}
 	}
 
-	/** What can go in the table's centre slot: armour you wear (not horse or wolf armour) and weapons. */
+	/** What can go in the table's centre slot: armour you wear (not horse or wolf armour) and weapons (those for add-ons only). */
 	public static boolean canImbue(ItemStack stack) {
 		return isArmor(stack) || isWeapon(stack);
 	}
@@ -93,11 +94,11 @@ public final class FrostTiers {
 	/**
 	 * The step that {@code armor} in the centre and {@code ring} around it (the eight outer slots, in any
 	 * order) make, or null if they don't make one. Every outer slot needs at least the step's count of its
-	 * item and nothing else.
+	 * item and nothing else. Only armour takes a frost tier.
 	 */
 	@Nullable
 	public static Step match(ItemStack armor, List<ItemStack> ring) {
-		if (armor.isEmpty() || armor.getCount() != 1 || !canImbue(armor) || ring.size() != 8) {
+		if (armor.isEmpty() || armor.getCount() != 1 || !isArmor(armor) || ring.size() != 8) {
 			return null;
 		}
 		FrostTier tier = tier(armor);
@@ -130,12 +131,6 @@ public final class FrostTiers {
 		return tier.atLeast(FrostTier.FROZEN) ? FrostboundConfig.get().frostTiers.frozenToughness : 0.0;
 	}
 
-	/** Attack damage a weapon of this tier gets on top of its normal damage. */
-	public static double attackDamageBonus(FrostTier tier) {
-		FrostboundConfig.FrostTierOptions c = FrostboundConfig.get().frostTiers;
-		return (tier.atLeast(FrostTier.COLD) ? c.coldAttackDamage : 0.0) + (tier.atLeast(FrostTier.FROZEN) ? c.frozenAttackDamage : 0.0);
-	}
-
 	/** Durability multiplier of this tier (1.25 for Cold, 1.4 for Icy and Frozen). */
 	public static double durabilityMultiplier(FrostTier tier) {
 		FrostboundConfig.FrostTierOptions c = FrostboundConfig.get().frostTiers;
@@ -152,8 +147,8 @@ public final class FrostTiers {
 	}
 
 	/**
-	 * Wraps a consumer of the stack's attribute modifiers so the piece's own armour, toughness and attack
-	 * damage modifiers (the first flat ones) arrive with the tier's bonus added. Used when the gear is
+	 * Wraps a consumer of the stack's attribute modifiers so the piece's own armour and toughness modifiers
+	 * (the first flat ones) arrive with the tier's bonus added. Used when the gear is
 	 * worn or held, so the bonus counts.
 	 */
 	public static BiConsumer<RegistryEntry<EntityAttribute>, EntityAttributeModifier> withBonus(ItemStack stack,
@@ -221,33 +216,22 @@ public final class FrostTiers {
 		return base > 0 ? maxDamage(stack, base) - base : 0;
 	}
 
-	/** Hands out each bonus once, to the first flat modifier of its attribute (armour, toughness, attack damage). */
+	/** Hands out each bonus once, to the first flat modifier of its attribute (armour, toughness). */
 	private static final class BonusFinder {
 		final FrostTier tier;
 		private double armor;
 		private double toughness;
-		private double attack;
 
-		private BonusFinder(FrostTier tier, double armor, double toughness, double attack) {
+		private BonusFinder(FrostTier tier, double armor, double toughness) {
 			this.tier = tier;
 			this.armor = armor;
 			this.toughness = toughness;
-			this.attack = attack;
 		}
 
 		@Nullable
 		static BonusFinder of(ItemStack stack) {
 			FrostTier tier = tier(stack);
-			if (tier == FrostTier.NONE) {
-				return null;
-			}
-			boolean armor = isArmor(stack);
-			boolean weapon = isWeapon(stack);
-			if (!armor && !weapon) {
-				return null;
-			}
-			return new BonusFinder(tier, armor ? armorBonus(tier) : 0.0, armor ? toughnessBonus(tier) : 0.0,
-					weapon ? attackDamageBonus(tier) : 0.0);
+			return tier == FrostTier.NONE ? null : new BonusFinder(tier, armorBonus(tier), toughnessBonus(tier));
 		}
 
 		double next(RegistryEntry<EntityAttribute> attribute, EntityAttributeModifier modifier) {
@@ -261,9 +245,6 @@ public final class FrostTiers {
 			} else if (attribute.equals(EntityAttributes.GENERIC_ARMOR_TOUGHNESS)) {
 				bonus = toughness;
 				toughness = 0.0;
-			} else if (attribute.equals(EntityAttributes.GENERIC_ATTACK_DAMAGE)) {
-				bonus = attack;
-				attack = 0.0;
 			}
 			return bonus;
 		}

@@ -22,7 +22,7 @@ import net.minecraft.util.Rarity;
  *
  * <ul>
  *   <li><b>Silk:</b> a rare drop from spiders (5%).</li>
- *   <li><b>Duplex Crystal:</b> a rare drop from Cryptic Husks (10%), which come with the Wet Caves; unobtainable until
+ *   <li><b>Duplex Crystal:</b> a rare drop from Cryptic Husks (5%), which come with the Wet Caves; unobtainable until
  *   then.</li>
  *   <li><b>Hallucinogenic Condensation:</b> a duplex crystal in 12 Mushroom Samples a slot.</li>
  *   <li><b>Ancient Tome:</b> a book in 4 living wood; the base of the scrolls and books.</li>

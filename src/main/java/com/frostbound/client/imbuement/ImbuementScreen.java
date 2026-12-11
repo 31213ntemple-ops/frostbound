@@ -38,9 +38,10 @@ import java.util.List;
  *       running clockwise round them into the centre; the arrow fills with ice; the result box glows, and
  *       the tier it makes ("Icy ★★") shows over it.</li>
  *   <li>Taking the result: a burst of frost from the result box and a flash over the ring.</li>
- *   <li>The tier ladder: Cold, Icy and Frozen, each with its ring item (and count) and stars. With a piece in
- *       the centre, the tiers it has are ticked, the next one glows and later ones are dimmed. Hovering a
- *       tier says what goes around the piece and what it gives armour and weapons, with the config's numbers.</li>
+ *   <li>The tier ladder: Cold, Icy and Frozen, each with its ring item (and count) and stars. With armour in
+ *       the centre, the tiers it has are ticked, the next one glows and later ones are dimmed; with a weapon
+ *       (add-ons only) they're all frosted over. Hovering a tier says what goes around the piece and what it
+ *       gives armour, with the config's numbers.</li>
  * </ul>
  */
 public class ImbuementScreen extends HandledScreen<ImbuementScreenHandler> {
@@ -135,20 +136,26 @@ public class ImbuementScreen extends HandledScreen<ImbuementScreenHandler> {
 			return null;
 		}
 		FrostTier tier = FrostTiers.tier(result);
-		FrostTier from = centerTier();
 		List<GearAddon> addons = GearAddons.of(result);
-		if ((from == null || tier.level() > from.level()) || addons.isEmpty()) {
+		ItemStack center = handler.getSlot(ImbuementScreenHandler.CENTER_SLOT).getStack();
+		if (addons.isEmpty() || addons.size() <= GearAddons.of(center).size()) {
 			return new Making(tierName(tier), tier.starColor, tier.level());
 		}
 		GearAddon added = addons.get(addons.size() - 1);
 		return new Making(added.name(), added.color(), 1);
 	}
 
-	/** The tier of the piece in the centre, or null if there's no piece there. */
+	/** The tier of the armour in the centre, or null if there's no armour there. */
 	@Nullable
 	private FrostTier centerTier() {
 		ItemStack center = handler.getSlot(ImbuementScreenHandler.CENTER_SLOT).getStack();
-		return FrostTiers.canImbue(center) ? FrostTiers.tier(center) : null;
+		return FrostTiers.isArmor(center) ? FrostTiers.tier(center) : null;
+	}
+
+	/** Whether there's a weapon in the centre (it takes add-ons, never a frost tier). */
+	private boolean centerIsWeapon() {
+		ItemStack center = handler.getSlot(ImbuementScreenHandler.CENTER_SLOT).getStack();
+		return !FrostTiers.isArmor(center) && FrostTiers.isWeapon(center);
 	}
 
 	@Override
@@ -244,14 +251,19 @@ public class ImbuementScreen extends HandledScreen<ImbuementScreenHandler> {
 	private void drawLadder(DrawContext context, float time) {
 		FrostTier current = centerTier();
 		FrostTier target = target();
+		boolean weapon = centerIsWeapon();
 		for (int i = 0; i < FrostTiers.STEPS.size(); i++) {
 			FrostTiers.Step step = FrostTiers.STEPS.get(i);
 			int level = step.to().level();
 			int sx = x + STATION_X[i], sy = y + STATION_Y;
 			boolean done = current != null && level <= current.level();
 			boolean next = current != null && level == current.level() + 1;
-			boolean locked = current != null && level > current.level() + 1;
+			boolean locked = weapon || current != null && level > current.level() + 1;
 
+			// Drawing the last station's item turns blending off: without this, every glow after the first
+			// (Icy's and Frozen's) came out as a flat square instead of a soft pulse.
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
 			if (next) {
 				float pulse = step.to() == target ? 0.75f + 0.25f * MathHelper.sin(time * 0.3f) : 0.35f + 0.2f * MathHelper.sin(time * 0.12f);
 				glow(context, STATION_X[i] - 3, STATION_Y - 3, step.to().starColor, pulse);
@@ -334,16 +346,13 @@ public class ImbuementScreen extends HandledScreen<ImbuementScreenHandler> {
 			case ICY -> new Object[] {num(c.icyDurability * 100)};
 			default -> new Object[] {num(c.frozenArmor), num(c.frozenToughness)};
 		};
-		Object[] weapon = switch (step.to()) {
-			case COLD -> new Object[] {num(c.coldAttackDamage), num(c.coldDurability * 100)};
-			case ICY -> new Object[] {num(c.icyDurability * 100)};
-			default -> new Object[] {num(c.frozenAttackDamage)};
-		};
 		lines.add(Text.translatable(key + ".armor", armor).formatted(Formatting.GRAY));
-		lines.add(Text.translatable(key + ".weapon", weapon).formatted(Formatting.GRAY));
+		lines.add(Text.translatable("container.frostbound.imbuement_table.armor_only").formatted(Formatting.DARK_GRAY));
 
 		FrostTier current = centerTier();
-		if (current != null) {
+		if (centerIsWeapon()) {
+			lines.add(Text.translatable("container.frostbound.imbuement_table.status.weapon").formatted(Formatting.RED));
+		} else if (current != null) {
 			int level = step.to().level();
 			MutableText status;
 			if (level <= current.level()) {

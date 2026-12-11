@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/root",
+	"display": {
+		"icon": {
+			"id": "frostbound:wayward_spores"
+		},
+		"title": {
+			"translate": "advancements.frostbound.dry_caves.wayward_spores.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.dry_caves.wayward_spores.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"has_spores": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": "frostbound:wayward_spores"
+					}
+				]
+			}
+		}
+	}
+}

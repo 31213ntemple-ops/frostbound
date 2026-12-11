@@ -107,6 +107,10 @@ public final class BodyTemperature {
 			Level caves = Level.fromTan(DryCaves.options().temperature.toUpperCase(Locale.ROOT));
 			return caves != null ? caves : Level.BURNING;
 		}
+		if (player.getWorld().getBiome(player.getBlockPos()).matchesKey(com.frostbound.wetcaves.gen.WetCavesBiome.KEY)) {
+			Level caves = Level.fromTan(com.frostbound.wetcaves.WetCaves.options().temperature.toUpperCase(Locale.ROOT));
+			return caves != null ? caves : Level.NEUTRAL;
+		}
 		float celsius = FrostboundClimate.getCelsius(player.getWorld().getBiome(player.getBlockPos()));
 		return celsius <= -20 ? Level.FREEZING : celsius <= 0 ? Level.COLD : celsius < 25 ? Level.NEUTRAL : celsius < 35 ? Level.HOT : Level.BURNING;
 	}

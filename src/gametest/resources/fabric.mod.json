@@ -48,7 +48,10 @@
 			"com.frostbound.test.VisionDashTests",
 			"com.frostbound.test.AlchemyTests",
 			"com.frostbound.test.MaterialsTests",
-			"com.frostbound.test.WarbandTests"
+			"com.frostbound.test.WarbandTests",
+			"com.frostbound.test.LocatorTests",
+			"com.frostbound.test.WetCaveMobTests",
+			"com.frostbound.test.WetCaveWorldTests"
 		]
 	},
 	"depends": {

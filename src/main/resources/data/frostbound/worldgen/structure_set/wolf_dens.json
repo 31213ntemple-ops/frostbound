@@ -6,9 +6,13 @@
 		}
 	],
 	"placement": {
-		"type": "minecraft:random_spread",
-		"spacing": 40,
-		"separation": 16,
-		"salt": 1802260101
+		"type": "frostbound:den_rings",
+		"salt": 1802260101,
+		"preferred_biomes": "#frostbound:has_structure/wolf_den",
+		"inner_min": 500,
+		"inner_max": 1000,
+		"ring_width": 1000,
+		"ring_counts": [1, 2, 4],
+		"rings": 30
 	}
 }

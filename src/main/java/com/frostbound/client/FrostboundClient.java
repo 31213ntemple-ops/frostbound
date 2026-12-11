@@ -65,6 +65,7 @@ public class FrostboundClient implements ClientModInitializer {
 		BlockRenderLayerMap.INSTANCE.putBlock(com.frostbound.altar.AncientAltar.ANCIENT_ALTAR, RenderLayer.getCutout());
 		// The altar's floating offering icons, the hover line, sneak-use and its screen.
 		com.frostbound.client.altar.AltarClient.init();
+		com.frostbound.client.wetcaves.WetCavesClient.init();
 		// The living trees' nodes: their Blockbench model, turned to face out of the bark.
 		net.minecraft.client.render.entity.model.EntityModelLayer nodeLayer = BlockbenchModels.registerLayer(com.frostbound.client.livingtrees.LivingNodeModel.ID);
 		EntityRendererRegistry.register(com.frostbound.livingtrees.LivingTrees.LIVING_NODE, ctx -> new com.frostbound.client.livingtrees.LivingNodeRenderer(ctx,
@@ -80,6 +81,7 @@ public class FrostboundClient implements ClientModInitializer {
 
 		// The cave gear (the Savanna Bow's draw, mushroom break power), the Vision Dash, the alchemy station.
 		com.frostbound.client.cavegear.CaveGearClient.init();
+		com.frostbound.client.locators.LocatorsClient.init();
 		com.frostbound.client.scrolls.VisionDashClient.init();
 		com.frostbound.client.alchemy.AlchemyClient.init();
 

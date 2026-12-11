@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/root",
+	"display": {
+		"icon": {
+			"id": "frostbound:living_leaves"
+		},
+		"title": {
+			"translate": "advancements.frostbound.wet_caves.enter.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.wet_caves.enter.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"entered": {
+			"trigger": "minecraft:location",
+			"conditions": {
+				"player": {
+					"location": {
+						"biomes": "frostbound:wet_forested_caves"
+					}
+				}
+			}
+		}
+	}
+}

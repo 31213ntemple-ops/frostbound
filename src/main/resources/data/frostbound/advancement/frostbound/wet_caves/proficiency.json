@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/wet_caves/awaken",
+	"display": {
+		"icon": {
+			"id": "frostbound:ancient_altar"
+		},
+		"title": {
+			"translate": "advancements.frostbound.wet_caves.proficiency.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.wet_caves.proficiency.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"level": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "proficiency"
+			}
+		}
+	}
+}

@@ -1,0 +1,29 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		"CMC",
+		"MEM",
+		"CMC"
+	],
+	"key": {
+		"M": [
+			{
+				"item": "minecraft:red_mushroom"
+			},
+			{
+				"item": "minecraft:brown_mushroom"
+			}
+		],
+		"E": {
+			"item": "minecraft:spider_eye"
+		},
+		"C": {
+			"item": "minecraft:copper_ingot"
+		}
+	},
+	"result": {
+		"id": "frostbound:wayward_spores",
+		"count": 1
+	}
+}

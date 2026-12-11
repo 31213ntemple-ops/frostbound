@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/wet_caves/proficiency",
+	"display": {
+		"icon": {
+			"id": "frostbound:ritual_residue"
+		},
+		"title": {
+			"translate": "advancements.frostbound.wet_caves.rite.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.wet_caves.rite.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"rite": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "rite"
+			}
+		}
+	}
+}

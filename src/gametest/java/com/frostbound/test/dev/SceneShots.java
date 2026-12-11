@@ -91,6 +91,10 @@ public class SceneShots implements ClientModInitializer {
 
 	/** gradlew runScenes -PscenesOnly=drycaves: a real (not flat) world, to find and shoot the Dry Forested Caves. */
 	private static final boolean DRY_CAVES = "drycaves".equals(System.getProperty("frostbound.scenes.only"));
+	/** gradlew runScenes -PscenesOnly=dens: a real world, to check where wolf dens are round spawn. */
+	private static final boolean DENS = "dens".equals(System.getProperty("frostbound.scenes.only"));
+	/** gradlew runScenes -PscenesOnly=wetcaves: a real world, to find and shoot a Wet Forested Cave. */
+	private static final boolean WET_CAVES = "wetcaves".equals(System.getProperty("frostbound.scenes.only"));
 
 	private final List<Step> steps = new ArrayList<>();
 	private boolean started;
@@ -115,8 +119,8 @@ public class SceneShots implements ClientModInitializer {
 				client.options.pauseOnLostFocus = false;
 				LevelInfo info = new LevelInfo("frostbound-scenes-" + System.currentTimeMillis(), GameMode.CREATIVE, false, Difficulty.NORMAL,
 						true, new GameRules(), ModResourcePackUtil.createDefaultDataConfiguration());
-				client.createIntegratedServerLoader().createAndStart(info.getLevelName(), info, new GeneratorOptions(12345L, DRY_CAVES, false),
-						registries -> registries.get(RegistryKeys.WORLD_PRESET).entryOf(DRY_CAVES ? WorldPresets.DEFAULT : WorldPresets.FLAT)
+				client.createIntegratedServerLoader().createAndStart(info.getLevelName(), info, new GeneratorOptions(12345L, DRY_CAVES || DENS || WET_CAVES, false),
+						registries -> registries.get(RegistryKeys.WORLD_PRESET).entryOf(DRY_CAVES || DENS || WET_CAVES ? WorldPresets.DEFAULT : WorldPresets.FLAT)
 								.value().createDimensionsRegistryHolder(),
 						client.currentScreen);
 			}
@@ -165,6 +169,14 @@ public class SceneShots implements ClientModInitializer {
 			this.planDryCaves();
 			return;
 		}
+		if (DENS) {
+			this.planDens();
+			return;
+		}
+		if (WET_CAVES) {
+			this.planWetCaves();
+			return;
+		}
 		// Settle in: daytime, no weather, no HUD.
 		this.add(60, server -> {
 			ServerWorld world = server.getOverworld();
@@ -181,6 +193,16 @@ public class SceneShots implements ClientModInitializer {
 		// gradlew runScenes -PscenesOnly=mushrooms: only the giant mushrooms.
 		if ("mushrooms".equals(System.getProperty("frostbound.scenes.only"))) {
 			this.planMushrooms();
+			return;
+		}
+		// gradlew runScenes -PscenesOnly=locators: only the Wayward Spores' tendril and the locator items.
+		if ("locators".equals(System.getProperty("frostbound.scenes.only"))) {
+			this.planLocators();
+			return;
+		}
+		// gradlew runScenes -PscenesOnly=wetmobs: only the Wet Forested Caves' mobs.
+		if ("wetmobs".equals(System.getProperty("frostbound.scenes.only"))) {
+			this.planWetMobs();
 			return;
 		}
 		// gradlew runScenes -PscenesOnly=livingtrees: only the living trees.
@@ -376,7 +398,7 @@ public class SceneShots implements ClientModInitializer {
 			player.openHandledScreen(Imbuement.TABLE.getDefaultState().createScreenHandlerFactory(world, table[0]));
 		}, client -> client.options.setPerspective(Perspective.FIRST_PERSON), "12_imbuement_menu_empty");
 		this.add(14, server -> {
-			ItemStack cold = new ItemStack(Items.IRON_SWORD);
+			ItemStack cold = new ItemStack(Items.IRON_CHESTPLATE);
 			FrostTiers.setTier(cold, FrostTier.COLD);
 			fillGrid(player(server), cold, new ItemStack(Items.PACKED_ICE, 4));
 		}, client -> { }, "13_imbuement_menu_cold_to_icy");
@@ -386,6 +408,16 @@ public class SceneShots implements ClientModInitializer {
 			FrostTiers.setTier(partial, FrostTier.COLD);
 			fillGrid(player(server), partial, ItemStack.EMPTY);
 		}, client -> { }, "15_imbuement_menu_ladder");
+		// The next tier's pulse for Icy and Frozen too (it used to come out a flat square past Cold).
+		this.add(10, server -> {
+			ItemStack icy = new ItemStack(Items.LEATHER_HELMET);
+			FrostTiers.setTier(icy, FrostTier.ICY);
+			fillGrid(player(server), icy, ItemStack.EMPTY);
+		}, client -> { }, "15b_imbuement_menu_ladder_icy");
+		this.add(7, server -> { }, client -> { }, "15c_imbuement_menu_ladder_icy_later");
+		// A weapon takes add-ons only: the ladder frosts over.
+		this.add(10, server -> fillGrid(player(server), new ItemStack(Items.IRON_SWORD), ItemStack.EMPTY), client -> { },
+				"15d_imbuement_menu_sword");
 
 		// Frosty gear's tooltips, side by side: the (+x) after vanilla's numbers and the durability line.
 		this.add(10, server -> {
@@ -394,8 +426,8 @@ public class SceneShots implements ClientModInitializer {
 			player.closeHandledScreen();
 		}, client -> { }, null);
 		this.add(30, server -> { }, client -> client.setScreen(new TooltipBoard(0)), "16_tooltip_frozen_diamond_chestplate");
-		this.add(10, server -> { }, client -> client.setScreen(new TooltipBoard(1)), "17_tooltip_cold_iron_sword");
-		this.add(10, server -> { }, client -> client.setScreen(new TooltipBoard(2)), "18_tooltip_icy_copper_sword");
+		this.add(10, server -> { }, client -> client.setScreen(new TooltipBoard(1)), "17_tooltip_cold_iron_helmet");
+		this.add(10, server -> { }, client -> client.setScreen(new TooltipBoard(2)), "18_tooltip_icy_copper_chestplate");
 
 		// The Blockbench pipeline's test fixtures (src/gametest/blockbench): the client check, the lantern block
 		// in the world with the wand in hand, and the critter at rest and mid-animation.
@@ -657,7 +689,13 @@ public class SceneShots implements ClientModInitializer {
 			com.frostbound.altar.AltarOfferings.use(player(server), altar.get(), null);
 		}, client -> client.options.hudHidden = true, "77_altar_offering_complete");
 		this.add(10, server -> { }, client -> client.setScreen(new com.frostbound.client.altar.AltarScreen(altar.get())), "78_altar_screen");
-		this.add(30, server -> com.frostbound.altar.AltarOfferings.offer(player(server), altar.get()), client -> client.setScreen(null), "79_altar_offered");
+		this.add(12, server -> com.frostbound.altar.AltarOfferings.offer(player(server), altar.get()), client -> { }, "78b_altar_screen_level_up");
+		this.add(30, server -> {
+			player(server).setStackInHand(net.minecraft.util.Hand.MAIN_HAND, new ItemStack(com.frostbound.materials.Materials.LIVING_WOOD_ITEM, 64));
+			player(server).getInventory().setStack(9, new ItemStack(com.frostbound.materials.Materials.LIVING_WOOD_ITEM, 36));
+			com.frostbound.altar.AltarOfferings.use(player(server), altar.get(), null);
+		}, client -> { }, "78c_altar_screen_level_two");
+		this.add(30, server -> { }, client -> client.setScreen(null), "79_altar_offered");
 		this.add(5, server -> com.frostbound.altar.Proficiency.set(player(server), 0), client -> { }, null);
 	}
 
@@ -694,11 +732,14 @@ public class SceneShots implements ClientModInitializer {
 			var options = com.frostbound.config.FrostboundConfig.get().livingTrees;
 			var pool = options.woodSpawnPool;
 			options.woodSpawnPool = java.util.Map.of("minecraft:zombie", 1);
+			boolean proficiencyPool = options.proficiencyPool;
+			options.proficiencyPool = false;
 			world.setBlockState(face[0], Blocks.AIR.getDefaultState());
 			world.setBlockState(face[0].south(), Blocks.AIR.getDefaultState());
 			world.setBlockState(face[0].south(2), Blocks.AIR.getDefaultState());
 			var mob = com.frostbound.livingtrees.TreeSpawns.wake(world, face[0].south(2), player(server));
 			options.woodSpawnPool = pool;
+			options.proficiencyPool = proficiencyPool;
 			woken[0] = mob;
 			if (mob != null) {
 				mob.equipStack(net.minecraft.entity.EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
@@ -752,6 +793,44 @@ public class SceneShots implements ClientModInitializer {
 	}
 
 	/** The giant mushrooms in a row and up close, a cap's underside, a sprout's countdown, and a stem's active layer. */
+	/** The Wayward Spores' tendril growing out of podzol towards a cave far to the east, then the items in frames. */
+	private void planLocators() {
+		int x = -200, z = -200;
+		this.add(40, server -> {
+			ServerWorld world = server.getOverworld();
+			for (int dx = -4; dx <= 4; dx++) {
+				for (int dz = -4; dz <= 4; dz++) {
+					world.setBlockState(new BlockPos(x + dx, this.ground, z + dz), Blocks.PODZOL.getDefaultState());
+				}
+			}
+			// A wall of frames: the spores' six stages, then the compass (bound to a den to the east).
+			for (int i = 0; i < 8; i++) {
+				BlockPos wall = new BlockPos(x - 12 + i, this.ground + 2, z + 10);
+				world.setBlockState(wall, Blocks.SPRUCE_PLANKS.getDefaultState());
+				ItemStack stack;
+				if (i < 6) {
+					stack = new ItemStack(com.frostbound.locators.Locators.WAYWARD_SPORES);
+					stack.set(com.frostbound.locators.Locators.SPORE_GROWTH, i);
+				} else {
+					stack = new ItemStack(com.frostbound.locators.Locators.BONE_COMPASS);
+					stack.set(com.frostbound.locators.Locators.DEN_TARGET, net.minecraft.util.math.GlobalPos.create(world.getRegistryKey(),
+							new BlockPos(x + 500 * (i == 6 ? 1 : -1), 0, z + 300)));
+				}
+				net.minecraft.entity.decoration.ItemFrameEntity frame = new net.minecraft.entity.decoration.ItemFrameEntity(world, wall.north(),
+						net.minecraft.util.math.Direction.NORTH);
+				frame.setHeldItemStack(stack, false);
+				world.spawnEntity(frame);
+			}
+			this.camera(server, x + 0.5, 4, z - 7, -30, 20);
+		}, client -> client.options.setPerspective(Perspective.FIRST_PERSON), null);
+		this.add(60, server -> com.frostbound.locators.SporeTendril.start(server.getOverworld(), new BlockPos(x, this.ground, z),
+				new BlockPos(x + 500, 0, z + 200)), client -> { }, null);
+		this.add(30, server -> { }, client -> { }, "90_tendril_growing");
+		this.add(50, server -> { }, client -> { }, "91_tendril_grown");
+		this.add(30, server -> this.camera(server, x + 9.5, 3, z + 1, 100, 10), client -> { }, "92_tendril_side");
+		this.add(30, server -> this.camera(server, x - 8.5, 0.9, z + 5, 0, 0), client -> { }, "93_locator_items");
+	}
+
 	private void planMushrooms() {
 		int z = -40;
 		this.add(40, server -> {
@@ -896,9 +975,9 @@ public class SceneShots implements ClientModInitializer {
 			super.render(context, mouseX, mouseY, delta);
 			ItemStack plate = new ItemStack(Items.DIAMOND_CHESTPLATE);
 			FrostTiers.setTier(plate, FrostTier.FROZEN);
-			ItemStack sword = new ItemStack(Items.IRON_SWORD);
+			ItemStack sword = new ItemStack(Items.IRON_HELMET);
 			FrostTiers.setTier(sword, FrostTier.COLD);
-			ItemStack copper = new ItemStack(CopperGear.COPPER_SWORD);
+			ItemStack copper = new ItemStack(CopperGear.COPPER_CHESTPLATE);
 			FrostTiers.setTier(copper, FrostTier.ICY);
 			ItemStack lined = GearAddons.withAdded(new ItemStack(Items.IRON_CHESTPLATE), FlameExtract.ADDON);
 			FrostTiers.setTier(lined, FrostTier.FROZEN);
@@ -917,6 +996,67 @@ public class SceneShots implements ClientModInitializer {
 	 * then shoots the floor, the roof, the ledges, the ruin, the wither skeletons and the surface over it. Logs how
 	 * long the chunks round the cavern took to generate.
 	 */
+	/**
+	 * Where the wolf dens are in a real world (seed 12345): logs every den within 4000 blocks of spawn (where /locate
+	 * finds it and how far out), then shoots the nearest from above and from its edge (shots 94, 95).
+	 */
+	private void planDens() {
+		BlockPos[] nearest = new BlockPos[1];
+		this.add(40, server -> {
+			command(server, "gamerule doDaylightCycle false");
+			command(server, "gamerule doWeatherCycle false");
+			command(server, "gamerule doMobSpawning false");
+			command(server, "time set 6000");
+			ServerWorld world = server.getOverworld();
+			BlockPos spawn = world.getSpawnPos();
+			var calculator = world.getChunkManager().getStructurePlacementCalculator();
+			var den = world.getRegistryManager().get(RegistryKeys.STRUCTURE).getEntry(com.frostbound.alpha.den.WolfDens.WOLF_DEN).orElseThrow();
+			StringBuilder log = new StringBuilder();
+			for (var placement : calculator.getPlacements(den)) {
+				if (placement instanceof net.minecraft.world.gen.chunk.placement.ConcentricRingsStructurePlacement rings) {
+					for (net.minecraft.util.math.ChunkPos start : calculator.getPlacementPositions(rings)) {
+						double d = Math.hypot(start.getCenterX() - spawn.getX(), start.getCenterZ() - spawn.getZ());
+						if (d < 4000) {
+							log.append(String.format(" %s %.0f;", start, d));
+						}
+					}
+				}
+			}
+			var found = world.getChunkManager().getChunkGenerator().locateStructure(world,
+					net.minecraft.registry.entry.RegistryEntryList.of(den), spawn, 100, false);
+			if (found == null) {
+				Frostbound.LOGGER.error("Scene: /locate found no wolf den from spawn {}", spawn);
+				return;
+			}
+			nearest[0] = found.getFirst();
+			Frostbound.LOGGER.info("Scene: wolf dens within 4000 of spawn {} (start chunk, distance):{}", spawn, log);
+			Frostbound.LOGGER.info("Scene: /locate wolf den from spawn: {}, {} blocks", nearest[0],
+					Math.round(Math.hypot(nearest[0].getX() - spawn.getX(), nearest[0].getZ() - spawn.getZ())));
+			player(server).changeGameMode(GameMode.SPECTATOR);
+			player(server).teleport(world, nearest[0].getX() + 0.5, 140, nearest[0].getZ() + 0.5, 0.0f, 90.0f);
+		}, client -> client.options.hudHidden = true, null);
+		// Give the chunks time to generate and the den's structure to show.
+		this.add(300, server -> { }, client -> { }, null);
+		this.add(40, server -> {
+			ServerWorld world = server.getOverworld();
+			BlockPos center = nearest[0];
+			for (var start : world.getStructureAccessor().getStructureStarts(new net.minecraft.util.math.ChunkPos(center),
+					structure -> structure instanceof com.frostbound.alpha.den.WolfDenStructure)) {
+				for (var piece : start.getChildren()) {
+					if (piece instanceof com.frostbound.alpha.den.WolfDenPiece denPiece) {
+						center = denPiece.center();
+					}
+				}
+			}
+			nearest[0] = center;
+			Frostbound.LOGGER.info("Scene: the den's middle is {}", center);
+			player(server).teleport(world, center.getX() + 0.5, center.getY() + 40, center.getZ() + 0.5, 0.0f, 90.0f);
+		}, client -> { }, null);
+		this.add(80, server -> { }, client -> { }, "94_den_from_above");
+		this.add(60, server -> player(server).teleport(server.getOverworld(), nearest[0].getX() + 0.5, nearest[0].getY() + 8,
+				nearest[0].getZ() - 22.5, 0.0f, 15.0f), client -> { }, "95_den_from_edge");
+	}
+
 	private void planDryCaves() {
 		BlockPos[] found = new BlockPos[4]; // cavern floor, a high ledge, the ruin's centre, a surface marker
 		CavernShape[] shape = new CavernShape[1];
@@ -1155,6 +1295,225 @@ public class SceneShots implements ClientModInitializer {
 			BlockPos at = found[3] != null ? found[3] : found[0].withY(server.getOverworld().getTopY(Heightmap.Type.MOTION_BLOCKING, found[0].getX(), found[0].getZ()));
 			this.look(server, at.getX() + 0.5, at.getY() + 12, at.getZ() - 13.5, 0, 38);
 		}, client -> client.setScreen(null), "58_drycaves_surface_marker");
+	}
+
+	// ---- The Wet Forested Caves (shots 100+) ----
+
+	/** The mobs in a row (three shots of three), then each in its big move, then by night (their glow). */
+	private void planWetMobs() {
+		EntityType<?>[] types = {com.frostbound.wetcaves.WetCaves.OVERGROWN_ZOMBIE, com.frostbound.wetcaves.WetCaves.RECLAIMED_SKELETON,
+				com.frostbound.wetcaves.WetCaves.FORESTLING, com.frostbound.wetcaves.WetCaves.CRYPTIC_HUSK, com.frostbound.wetcaves.WetCaves.ARCHAIC_CRYPTID,
+				com.frostbound.wetcaves.WetCaves.SON_OF_THE_FOREST, com.frostbound.wetcaves.WetCaves.ANCIENT_DISCIPLE,
+				com.frostbound.wetcaves.WetCaves.EXALTED_CRYPTID, com.frostbound.wetcaves.WetCaves.PIGLIN_COMMANDER};
+		int[] moves = {com.frostbound.wetcaves.mobs.OvergrownZombieEntity.THROW_TELL, 0, com.frostbound.wetcaves.mobs.ForestlingEntity.SPIT_TELL,
+				com.frostbound.wetcaves.mobs.CrypticHuskEntity.SPLIT_TELL, com.frostbound.wetcaves.mobs.ArchaicCryptidEntity.HANG,
+				com.frostbound.wetcaves.mobs.SonOfTheForestEntity.RUSH_TELL, com.frostbound.wetcaves.mobs.AncientDiscipleEntity.GLYPH_TELL,
+				com.frostbound.wetcaves.mobs.ExaltedCryptidEntity.DASH_TELL, com.frostbound.wetcaves.monolith.PiglinCommanderEntity.RALLY};
+		this.add(40, server -> {
+			ServerWorld world = server.getOverworld();
+			for (int row = 0; row < 2; row++) {
+				for (int i = 0; i < types.length; i++) {
+					var entity = types[i].create(world);
+					if (!(entity instanceof net.minecraft.entity.mob.MobEntity mob)) {
+						continue;
+					}
+					double x = -16 + i * 4 + 0.5, z = row == 0 ? -40.5 : -60.5;
+					boolean airborne = row == 1 && (i == 4 || i == 6);
+					mob.refreshPositionAndAngles(x, this.ground + 1 + (airborne ? 2.5 : 0), z, 0, 0);
+					mob.setHeadYaw(0);
+					mob.setBodyYaw(0);
+					mob.initialize(world, world.getLocalDifficulty(mob.getBlockPos()), net.minecraft.entity.SpawnReason.COMMAND, null);
+					mob.setAiDisabled(true);
+					mob.setPersistent();
+					mob.setNoGravity(airborne);
+					if (row == 1 && mob instanceof com.frostbound.wetcaves.mobs.TreeMobEntity tree && moves[i] != 0) {
+						tree.setAction(moves[i]);
+					}
+					if (row == 1 && mob instanceof com.frostbound.wetcaves.monolith.PiglinCommanderEntity commander) {
+						commander.setAction(moves[i]);
+					}
+					if (row == 1 && mob instanceof com.frostbound.wetcaves.mobs.SonOfTheForestEntity son) {
+						try {
+							var shed = com.frostbound.wetcaves.mobs.SonOfTheForestEntity.class.getDeclaredMethod("shed", ServerWorld.class);
+							shed.setAccessible(true);
+							shed.invoke(son, world);
+						} catch (ReflectiveOperationException e) {
+							Frostbound.LOGGER.warn("Scene: couldn't shed the Son", e);
+						}
+						son.setAction(moves[i]);
+					}
+					world.spawnEntity(mob);
+					if (row == 1 && mob instanceof com.frostbound.wetcaves.mobs.ExaltedCryptidEntity exalted) {
+						var anchor = com.frostbound.wetcaves.mobs.CryptidEchoEntity.spawn(world, exalted, mob.getPos().add(1.6, 0, -1.2), true);
+						if (anchor != null) {
+							anchor.setAiDisabled(true);
+						}
+						var echo = com.frostbound.wetcaves.mobs.CryptidEchoEntity.spawn(world, exalted, mob.getPos().add(-1.6, 0, -1.2), false);
+						if (echo != null) {
+							echo.setAiDisabled(true);
+						}
+					}
+				}
+			}
+			this.camera(server, -12, 1.7, -35, 180, 4);
+		}, client -> { }, null);
+		for (int group = 0; group < 3; group++) {
+			double x = -12 + group * 12;
+			int g = group;
+			this.add(30, server -> this.camera(server, x, 1.7, -34.5, 180, 4), client -> { }, String.format("10%d_wet_mobs_%d", g, g + 1));
+		}
+		for (int group = 0; group < 3; group++) {
+			double x = -12 + group * 12;
+			int g = group;
+			this.add(30, server -> this.camera(server, x, 2.6, -54, 180, 8), client -> { }, String.format("10%d_wet_mob_moves_%d", g + 3, g + 1));
+		}
+		// Three-quarter views (the hunches, the antlers, the capes): the middle and last threes.
+		for (int group = 1; group < 3; group++) {
+			double x = -12 + group * 12;
+			int g = group;
+			this.add(30, server -> this.camera(server, x + 3.2, 1.9, -36.2, 145, 6), client -> { }, String.format("10%d_wet_mobs_%d_three_quarter", 7 + g, g + 1));
+		}
+		this.add(40, server -> {
+			command(server, "time set 18000");
+			this.camera(server, 0, 3.5, -30, 180, 10);
+		}, client -> { }, "106_wet_mobs_at_night");
+		this.add(30, server -> {
+			command(server, "time set 6000");
+			this.camera(server, -12, 3.0, -48, 0, 15);
+		}, client -> { }, "107_wet_mob_moves_back");
+	}
+
+	/** A real world: the nearest Wet Forested Cave, its landmarks, then its weather. */
+	private void planWetCaves() {
+		com.frostbound.wetcaves.gen.WetCavernShape.Cave[] cave = new com.frostbound.wetcaves.gen.WetCavernShape.Cave[1];
+		this.add(40, server -> {
+			command(server, "gamerule doDaylightCycle false");
+			command(server, "gamerule doWeatherCycle false");
+			command(server, "gamerule doMobSpawning false");
+			command(server, "time set 6000");
+			ServerWorld world = server.getOverworld();
+			var generator = world.getChunkManager().getChunkGenerator();
+			var shape = com.frostbound.wetcaves.gen.WetCavernShape.of(generator.getBiomeSource(), world.getChunkManager().getNoiseConfig().getMultiNoiseSampler());
+			int found = 0;
+			for (int r = 0; r <= 8; r++) {
+				for (int rx = -r; rx <= r; rx++) {
+					for (int rz = -r; rz <= r; rz++) {
+						if (Math.max(Math.abs(rx), Math.abs(rz)) != r) {
+							continue;
+						}
+						var c = shape.caveOfRegion(rx, rz);
+						if (c != null) {
+							found++;
+							if (cave[0] == null || (long) c.x() * c.x() + (long) c.z() * c.z() < (long) cave[0].x() * cave[0].x() + (long) cave[0].z() * cave[0].z()) {
+								cave[0] = c;
+							}
+						}
+					}
+				}
+			}
+			Frostbound.LOGGER.info("Scene: {} Wet Forested Caves in the 17x17 regions round spawn", found);
+			if (cave[0] == null) {
+				Frostbound.LOGGER.error("Scene: no Wet Forested Cave found");
+				this.waitFor = () -> true;
+				return;
+			}
+			Frostbound.LOGGER.info("Scene: Wet Forested Cave at {}, {} (radius {}, floor {}): {}", cave[0].x(), cave[0].z(), cave[0].radius(),
+					cave[0].floorY(), cave[0].layout().landmarks());
+			long t0 = System.nanoTime();
+			int reach = (cave[0].radius() >> 4) + 1;
+			for (int cx = -reach; cx <= reach; cx++) {
+				for (int cz = -reach; cz <= reach; cz++) {
+					world.getChunk((cave[0].x() >> 4) + cx, (cave[0].z() >> 4) + cz);
+				}
+			}
+			Frostbound.LOGGER.info("Scene: {} chunks of the cave generated in {} ms", (2 * reach + 1) * (2 * reach + 1), (System.nanoTime() - t0) / 1_000_000);
+			int trees = 0, monoliths = 0, gold = 0;
+			for (var l : cave[0].layout().landmarks()) {
+				int floor = com.frostbound.wetcaves.gen.WetCavernShape.column(cave[0], l.x(), l.z()).floor();
+				if (l.kind() == com.frostbound.wetcaves.gen.WetCavernShape.Kind.TREE) {
+					trees += world.getBlockState(new BlockPos(l.x(), floor + 4, l.z())).isAir() ? 0 : 1;
+				}
+				if (l.kind() == com.frostbound.wetcaves.gen.WetCavernShape.Kind.MONOLITH) {
+					monoliths += world.getBlockState(new BlockPos(l.x(), floor + 10, l.z())).isAir() ? 0 : 1;
+					for (BlockPos p : BlockPos.iterate(l.x() - 4, floor + 1, l.z() - 4, l.x() + 4, floor + 1, l.z() + 4)) {
+						gold += world.getBlockState(p).isOf(Blocks.GOLD_BLOCK) ? 1 : 0;
+					}
+				}
+			}
+			Frostbound.LOGGER.info("Scene: trees standing {}, monoliths standing {}, gold blocks {}", trees, monoliths, gold);
+			this.look(server, cave[0].x() + 0.5, cave[0].floorY() + 30, cave[0].z() + 0.5, 0, 25);
+			this.waitFor = () -> true;
+		}, client -> {
+			this.waitFor = () -> false;
+			client.options.hudHidden = true;
+			client.options.setPerspective(Perspective.FIRST_PERSON);
+		}, null);
+		this.add(80, server -> {
+			if (cave[0] != null) {
+				var tree = cave[0].layout().of(com.frostbound.wetcaves.gen.WetCavernShape.Kind.TREE).get(0);
+				this.lookAt(server, cave[0].x(), cave[0].floorY() + 26, cave[0].z(), tree.x(), cave[0].floorY() + 14, tree.z(), -0.0);
+			}
+		}, client -> { }, "110_wet_cave_overview");
+		this.add(60, server -> {
+			if (cave[0] != null) {
+				var tree = cave[0].layout().of(com.frostbound.wetcaves.gen.WetCavernShape.Kind.TREE).get(1);
+				this.lookFromOut(server, cave[0], tree, 42, 10, 16);
+			}
+		}, client -> { }, "111_wet_cave_living_tree");
+		this.add(60, server -> {
+			if (cave[0] != null) {
+				var m = cave[0].layout().of(com.frostbound.wetcaves.gen.WetCavernShape.Kind.MONOLITH).get(0);
+				this.lookFromFront(server, cave[0], m, 22, 5, 8);
+			}
+		}, client -> { }, "112_wet_cave_monolith_gate");
+		this.add(60, server -> {
+			if (cave[0] != null) {
+				var m = cave[0].layout().of(com.frostbound.wetcaves.gen.WetCavernShape.Kind.MONOLITH).get(0);
+				this.lookFromFront(server, cave[0], m, 9, 12, 2);
+			}
+		}, client -> { }, "113_wet_cave_monolith_courtyard");
+		this.add(60, server -> {
+			if (cave[0] != null) {
+				var a = cave[0].layout().of(com.frostbound.wetcaves.gen.WetCavernShape.Kind.ALTAR).get(0);
+				this.lookFromFront(server, cave[0], a, 10, 4, 2);
+			}
+		}, client -> { }, "114_wet_cave_altar");
+		this.add(60, server -> {
+			if (cave[0] != null) {
+				var m = cave[0].layout().of(com.frostbound.wetcaves.gen.WetCavernShape.Kind.MONOLITH).get(0);
+				this.lookFromFront(server, cave[0], m, 40, 3, 3);
+			}
+		}, client -> { }, "115_wet_cave_jungle");
+		this.add(300, server -> {
+			command(server, "frostbound wetweather cloudy");
+			if (cave[0] != null) {
+				this.lookAt(server, cave[0].x(), cave[0].floorY() + 6, cave[0].z(), cave[0].x() + 40, cave[0].floorY() + 30, cave[0].z(), 0);
+			}
+		}, client -> { }, "116_wet_cave_clouds");
+		this.add(200, server -> command(server, "frostbound wetweather rain"), client -> { }, "117_wet_cave_rain");
+	}
+
+	/** Camera at (x, y, z) looking at (tx, ty, tz). */
+	private void lookAt(MinecraftServer server, double x, double y, double z, double tx, double ty, double tz, double unused) {
+		double dx = tx - x, dy = ty - y, dz = tz - z;
+		float yaw = (float) (-Math.toDegrees(Math.atan2(dx, dz)));
+		float pitch = (float) (-Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+		this.look(server, x, y, z, yaw, pitch);
+	}
+
+	/** Camera {@code distance} out from a landmark, away from the cave's middle, {@code up} over the floor, looking at it {@code at} up. */
+	private void lookFromOut(MinecraftServer server, com.frostbound.wetcaves.gen.WetCavernShape.Cave cave,
+			com.frostbound.wetcaves.gen.WetCavernShape.Landmark l, double distance, double up, double at) {
+		double dx = l.x() - cave.x(), dz = l.z() - cave.z(), len = Math.max(1, Math.sqrt(dx * dx + dz * dz));
+		double x = l.x() - dx / len * distance, z = l.z() - dz / len * distance;
+		this.lookAt(server, x, cave.floorY() + up, z, l.x(), cave.floorY() + at, l.z(), 0);
+	}
+
+	/** Camera {@code distance} in front of a landmark (the way it faces), {@code up} over the floor, looking at it {@code at} up. */
+	private void lookFromFront(MinecraftServer server, com.frostbound.wetcaves.gen.WetCavernShape.Cave cave,
+			com.frostbound.wetcaves.gen.WetCavernShape.Landmark l, double distance, double up, double at) {
+		double x = l.x() + 0.5 + l.facing().getOffsetX() * distance, z = l.z() + 0.5 + l.facing().getOffsetZ() * distance;
+		this.lookAt(server, x, cave.floorY() + up, z, l.x() + 0.5, cave.floorY() + at, l.z() + 0.5, 0);
 	}
 
 	private void lookFrom(MinecraftServer server, BlockPos floor, double up, float yaw, float pitch) {

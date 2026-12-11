@@ -1,0 +1,7 @@
+{
+	"type": "frostbound:wet_cave",
+	"biomes": "#frostbound:has_structure/wet_cave",
+	"step": "underground_structures",
+	"spawn_overrides": {},
+	"terrain_adaptation": "none"
+}

@@ -1,0 +1,30 @@
+{
+	"parent": "frostbound:frostbound/wet_caves/enter",
+	"display": {
+		"icon": {
+			"id": "frostbound:living_wood"
+		},
+		"title": {
+			"translate": "advancements.frostbound.wet_caves.living_wood.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.wet_caves.living_wood.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"wood": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": "frostbound:living_wood"
+					}
+				]
+			}
+		}
+	}
+}

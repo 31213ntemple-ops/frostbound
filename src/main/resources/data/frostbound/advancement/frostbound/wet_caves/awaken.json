@@ -1,0 +1,26 @@
+{
+	"parent": "frostbound:frostbound/wet_caves/living_wood",
+	"display": {
+		"icon": {
+			"id": "frostbound:ancient_fragment"
+		},
+		"title": {
+			"translate": "advancements.frostbound.wet_caves.awaken.title"
+		},
+		"description": {
+			"translate": "advancements.frostbound.wet_caves.awaken.description"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true,
+		"hidden": false
+	},
+	"criteria": {
+		"woke": {
+			"trigger": "frostbound:event",
+			"conditions": {
+				"event": "awaken"
+			}
+		}
+	}
+}

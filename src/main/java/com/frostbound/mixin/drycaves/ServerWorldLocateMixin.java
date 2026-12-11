@@ -26,10 +26,18 @@ abstract class ServerWorldLocateMixin {
 			int horizontalBlockCheckInterval, int verticalBlockCheckInterval,
 			CallbackInfoReturnable<Pair<BlockPos, RegistryEntry<Biome>>> cir) {
 		Pair<BlockPos, RegistryEntry<Biome>> found = cir.getReturnValue();
-		if (found == null || !found.getSecond().matchesKey(DryCavesBiome.KEY)) {
+		if (found == null) {
 			return;
 		}
 		ServerWorld world = (ServerWorld) (Object) this;
+		if (found.getSecond().matchesKey(com.frostbound.wetcaves.gen.WetCavesBiome.KEY)) {
+			cir.setReturnValue(Pair.of(com.frostbound.wetcaves.gen.WetCavesBiome.standingSpot(world.getChunkManager().getChunkGenerator().getBiomeSource(),
+					world.getChunkManager().getNoiseConfig().getMultiNoiseSampler(), found.getFirst()), found.getSecond()));
+			return;
+		}
+		if (!found.getSecond().matchesKey(DryCavesBiome.KEY)) {
+			return;
+		}
 		BlockPos spot = CavesBiomeFilter.standingSpot(world.getChunkManager().getChunkGenerator().getBiomeSource(),
 				world.getChunkManager().getNoiseConfig().getMultiNoiseSampler(), found.getFirst());
 		cir.setReturnValue(Pair.of(spot, found.getSecond()));
